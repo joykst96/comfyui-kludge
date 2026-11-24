@@ -345,3 +345,5 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     (git-tracked files). Look inside, then delete it: code, README, MAINTENANCE and the four license
     files, never weights.
   - 2026-11-21, version 0.1.0, comfy-cli through uvx: validate passed, 17 files in the archive.
+  - 2026-11-24, version 0.1.2 (SnapRef style mode, mixed modes, and the fix for the reference being
+    ignored after a compiled run, which 0.1.0 and 0.1.1 have): validate passed, 17 files.
