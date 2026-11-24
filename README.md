@@ -71,6 +71,10 @@ node after Anima Block Compile: in front of it, every change of the reference or
 and recompiles the model. `mode` cs takes character and art style from the picture, char the character
 only. `mode` style (v2s weights) takes only the art style: write the character and the scene in the
 prompt, and give one or more pictures in the style you want; it costs the same time as cs.
+Experimental: `mode_2` / `mode_3` read `image_2` / `image_3` in another mode than `image`, for example a
+character picture in char and a style picture in style, with a scene-only prompt. The SnapRef weights
+were not trained for that; in a small test the character held and the art style followed three of
+four style pictures clearly, while outfit details and skin tone drifted more than with one mode.
 `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit; `image_2` / `image_3`
 add views of the same character (a full-body view fixes the lower body), with `weight_1..3` for how much
 each counts. Keeps the reference in VRAM until the model is unloaded: about 0.9 GB per 1 MP picture.

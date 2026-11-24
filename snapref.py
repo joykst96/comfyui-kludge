@@ -341,10 +341,11 @@ def _apply_model_wrapper(executor, *args, **kwargs):
     return executor(*args, **kwargs)
 
 
-def _make_wrapper(ad, ref_lora, ref_latents, ref_cond, mode, biases, in_uncond, uncond_bias):
-    """biases: logit bias per reference (strength + log weight). in_uncond: every row reads the reference.
+def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond, uncond_bias):
+    """modes: the mode each reference is encoded in; ref_loras: {mode: reference-pass LoRA}.
+    biases: logit bias per reference (strength + log weight). in_uncond: every row reads the reference.
     uncond_bias: None, or the extra bias with which the negative rows read it (fidelity < 1)."""
-    digest = _digest(ref_latents, ref_cond, mode)
+    digest = _digest(ref_latents, ref_cond, "|".join(modes))
 
     def wrapper(executor, x, timesteps, context, fps=None, padding_mask=None, **kwargs):
         dm = executor.class_obj
@@ -357,8 +358,8 @@ def _make_wrapper(ad, ref_lora, ref_latents, ref_cond, mode, biases, in_uncond, 
             ctx = dm.preprocess_text_embeds(cross.to(x.device, x.dtype),
                                             None if ids is None else ids.unsqueeze(0).to(x.device),
                                             None if weights is None else weights.unsqueeze(0).unsqueeze(-1).to(x.device, x.dtype))
-            records = [_encode_reference(ad, dm, ref_lora, lat.to(x.device, x.dtype), ctx, tuple(x.shape[-2:]), mode)
-                       for lat in ref_latents]
+            records = [_encode_reference(ad, dm, ref_loras[mode], lat.to(x.device, x.dtype), ctx, tuple(x.shape[-2:]), mode)
+                       for lat, mode in zip(ref_latents, modes)]
             sizes = [r[0][0].shape[1] for r in records]
             if len(records) > 1:
                 records = [[(torch.cat([r[i][0] for r in records], dim=1), torch.cat([r[i][1] for r in records], dim=1))
@@ -449,6 +450,11 @@ class KludgeAnimaSnapRef:
                                                     "Trained at 1.0 or less; smaller is a little faster."}),
             "ref_caption": ("STRING", {"multiline": True, "default": "",
                                        "tooltip": "Optional appearance tags of the reference. Empty works."}),
+            "mode_2": (["same", "cs", "char", "style"], {"tooltip": "Experimental: read image_2 in another mode than "
+                                                          "image, for example a character picture in char and a "
+                                                          "style picture in style. The weights were not trained "
+                                                          "for mixed modes. Ignored with multi_layout stitch."}),
+            "mode_3": (["same", "cs", "char", "style"], {"tooltip": "Experimental: the mode of image_3."}),
             "ref_in_uncond": ("BOOLEAN", {"default": False, "tooltip": "The negative branch reads the reference fully "
                                           "(same as fidelity 0): weaker reference, closer to the prompt."}),
         }}
@@ -462,24 +468,28 @@ class KludgeAnimaSnapRef:
 
     def apply(self, model, clip, vae, image, adapter, mode, strength, fidelity, image_2=None, image_3=None,
               weight_1=1.0, weight_2=1.0, weight_3=1.0, multi_layout="separate", ref_megapixels=1.0, ref_caption="",
-              ref_in_uncond=False):
+              ref_in_uncond=False, mode_2="same", mode_3="same"):
         path = folder_paths.get_full_path_or_raise("loras", adapter)
         if path not in _adapters:
             _adapters[path] = _Adapter(path)
         ad = _adapters[path]
-        branches = ad.branches_for(mode, adapter)   # style needs a style branch: say so before any encoding
         block_map = _block_map(ad.block_indices, model.get_model_object("diffusion_model"))
-        refs = [(px[:1], float(w)) for px, w in ((image, weight_1), (image_2, weight_2), (image_3, weight_3))
+        refs = [(px[:1], float(w), mode if m == "same" else m)
+                for px, w, m in ((image, weight_1, mode), (image_2, weight_2, mode_2), (image_3, weight_3, mode_3))
                 if px is not None and w > 0]
         if not refs:
             raise ValueError("SnapRef (kludge): every reference has weight 0")
         if len(refs) > 1 and multi_layout == "stitch":
-            refs = [(_stitch([px for px, _ in refs]), 1.0)]
-        latents, sizes = zip(*(_encode_image(model, vae, px, ref_megapixels) for px, _ in refs))
-        biases = [float(strength) + math.log(w) for _, w in refs]
+            refs = [(_stitch([px for px, _, _ in refs]), 1.0, mode)]
+        modes = [m for _, _, m in refs]
+        # style needs a style branch: say so before any encoding. One reference-pass LoRA per mode in use
+        patches, ref_loras = {}, {}
+        for m in dict.fromkeys(modes):
+            patches, ref_loras[m] = _lora_sets(ad, block_map, ad.branches_for(m, adapter))
+        latents, sizes = zip(*(_encode_image(model, vae, px, ref_megapixels) for px, _, _ in refs))
+        biases = [float(strength) + math.log(w) for _, w, _ in refs]
         uncond_bias = None if fidelity >= 1.0 or ref_in_uncond else math.log(max(1.0 - float(fidelity), 1e-6))
         cond = clip.encode_from_tokens_scheduled(clip.tokenize(ref_caption.strip()))[0]
-        patches, ref_lora = _lora_sets(ad, block_map, branches)
 
         _patch_attention()
         m = model.clone()
@@ -488,9 +498,9 @@ class KludgeAnimaSnapRef:
             raise RuntimeError(f"SnapRef (kludge): only {len(loaded)} of {len(patches)} target LoRA weights fit this model")
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, KEY, _apply_model_wrapper)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY,
-                               _make_wrapper(ad, ref_lora, list(latents), cond, mode, biases, ref_in_uncond, uncond_bias))
+                               _make_wrapper(ad, ref_loras, list(latents), cond, modes, biases, ref_in_uncond, uncond_bias))
         m.add_callback_with_key(comfy.patcher_extension.CallbacksMP.ON_DETACH, KEY, _on_detach)
         logger.info("KludgeAnimaSnapRef: %s, reference %s, mode %s, strength %g, fidelity %g%s", adapter,
-                    ", ".join(f"{w}x{h} w{wt:g}" for (w, h), (_, wt) in zip(sizes, refs)), mode, strength, fidelity,
+                    ", ".join(f"{w}x{h} w{wt:g}" for (w, h), (_, wt, _) in zip(sizes, refs)), "+".join(modes), strength, fidelity,
                     ", in uncond" if ref_in_uncond else "")
         return (m,)

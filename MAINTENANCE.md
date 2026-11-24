@@ -318,6 +318,11 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     servers. The likely cause, not isolated: torch keeps on disk which tensor dimensions changed size
     (`automatic_dynamic_local_pgo` is on, cache in `%TEMP%\torchinductor_*`) and compiles later
     processes with those dimensions dynamic.
+  - Mixed modes (`mode_2`, `mode_3`, 2026-11-24) are this pack's own addition, with no counterpart in
+    the SnapRef node to check against: each reference is encoded with the reference-pass LoRA of its own
+    mode and the keys/values are concatenated as for several references of one mode. With `same` (the
+    default) the computation must not change: the single-mode checks above gave the same numbers after
+    it was added. If SnapRef ships a trained character + style combination, follow that instead.
   - Style mode (v2s): same-computation check as above, 47–53 dB for style, style with two pictures and a
     weight, style with strength and style with ref_in_uncond; cs with the v2s file must be bit-identical
     to cs with the v2a file. Speed with Block Compile 7.05 s, the same as cs.
