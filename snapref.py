@@ -9,7 +9,8 @@ Parts of this file follow SnapRef's ComfyUI node (comfyui_nodes/snapref/__init__
 https://github.com/ArcAnima/SnapRef, Apache License 2.0, see LICENSE-snapref): the weight file
 loading and FP8 restore (_Adapter), the 2.9B block table, the RoPE positions and the forward of the
 reference stream (_rope, _encode_reference), the reference image sizing and stitching (_encode_image,
-_stitch), the cache key (_ref_digest) and the meaning of mode / strength / weights / fidelity.
+_stitch), the cache key (_ref_digest), the branch LoRA format (v2s) and the meaning of mode / strength /
+weights / fidelity.
 Changed here: how the model is patched and how the target forward runs.
 
   1. The target LoRA is merged into the weights as an ordinary ComfyUI LoRA patch. SnapRef adds it with
@@ -24,6 +25,9 @@ Changed here: how the model is patched and how the target forward runs.
      all blocks instead of hitting its recompile limit.
   5. strength, reference weights and fidelity are an additive attention mask on the reference keys,
      passed to the model's own attention function (Comfy Kitchen takes float masks).
+  6. Mode-gated branch LoRAs (v2s: mode style) are read as SnapRef reads them, but only branches of the
+     reference stream are supported: they are added to the hooks of the reference pass, so the target
+     forward does not change. A target-stream branch would need per-row hooks and raises an error.
 Not ported: ref_guidance, use_batch, the picture picker node.
 """
 
@@ -47,6 +51,7 @@ from comfy.weight_adapter.lora import LoRAAdapter
 logger = logging.getLogger(__name__)
 
 KEY = "kludge_snapref"
+_BRANCH_PREFIX = "anima_ref_kv.branch."
 # Anima-2.9B inserts these blocks into the 28-block base
 _INSERTED_29B = frozenset((2, 5, 8, 11, 14, 17, 21, 24, 27, 30, 33, 36))
 _adapters = {}
@@ -69,7 +74,7 @@ def _attend(attn, q, k, v, bias, transformer_options):
 
 
 def _attention_forward(self, x, context=None, rope_emb=None, transformer_options={}):
-    state = getattr(self, "_ksr_state", None)
+    state = self._ksr_state   # class default None (see _patch_attention)
     if state is None:
         return _orig_attention_forward(self, x, context, rope_emb=rope_emb, transformer_options=transformer_options)
     q, k, v = self.compute_qkv(x, context, rope_emb=rope_emb, transformer_options=transformer_options)
@@ -99,10 +104,21 @@ _orig_attention_forward = predict2.Attention.forward
 
 
 def _patch_attention():
-    """Class-level patch, installed on first use. Without _ksr_state on a module it is the original forward."""
+    """Class-level patch, installed on first use. A module whose _ksr_state is None (the class default) runs the
+    original forward.
+
+    Blocks that torch.compile compiled before this point (a generation without this node earlier in the session)
+    have the original forward inlined and no guard that notices the replacement: they would keep running without
+    ever reading the reference, with no error or warning. Dropping the compiled code makes them compile again."""
     if not _state["patched"]:
+        for name in ("_ksr_state", "_ksr_rec", "_ksr_k", "_ksr_v", "_ksr_bias"):
+            setattr(predict2.Attention, name, None)
+        predict2.Attention._ksr_split = 0
+        predict2.Attention._ksr_ref_last = True
         predict2.Attention.forward = _attention_forward
         _state["patched"] = True
+        torch.compiler.reset()
+        logger.info("KludgeAnimaSnapRef: self-attention patch installed, compiled blocks will compile again")
 
 
 # ---------------------------------------------------------------------------------------------------
@@ -127,7 +143,40 @@ class _Adapter:
             _, stream, name = root[:-1].split(".", 2)
             down, up = (self._restore(tensors, root + n) for n in ("lora_down", "lora_up"))
             self.lora.setdefault(name, {})[stream] = (down, up, float(tensors[root + "alpha"]) / down.shape[0])
-        self.block_indices = {int(n.split(".")[1]) for n in self.lora if n.startswith("blocks.")}
+        # mode-gated branch LoRAs (v2s and later): anima_ref_kv.branch.<branch>.<module>.down / up / alpha, described
+        # in the metadata as branches.<branch> = {stream, modes, combine, ...}. A branch runs only in its modes.
+        self.branches = {}   # branch -> {"stream", "combine", "modes", "modules": {module name: (down, up, scale)}}
+        specs = self.meta.get("branches") or {}
+        for key in tensors:
+            if not (key.startswith(_BRANCH_PREFIX) and key.endswith(".down")):
+                continue
+            root = key[: -len("down")]
+            branch, name = root[len(_BRANCH_PREFIX):-1].split(".", 1)
+            if branch not in specs:
+                raise ValueError(f"{path}: branch {branch} has weights but no metadata")
+            spec = specs[branch]
+            down, up = (self._restore(tensors, root + n) for n in ("down", "up"))
+            entry = self.branches.setdefault(branch, {"stream": spec.get("stream"), "combine": spec.get("combine", "add"),
+                                                      "modes": list(spec.get("modes") or []), "modules": {}})
+            entry["modules"][name] = (down, up, float(tensors[root + "alpha"]) / down.shape[0])
+        self.branches = {b: self.branches[b] for b in specs if b in self.branches}   # metadata order
+        modules = set(self.lora).union(*(b["modules"] for b in self.branches.values()))
+        self.block_indices = {int(n.split(".")[1]) for n in modules if n.startswith("blocks.")}
+
+    def branches_for(self, mode, label):
+        """The branches of this mode ([] for cs / char). cs and char never fail; any other mode must exist in the
+        file with its mode_embed row and a branch, and only reference-stream branches are supported here."""
+        if mode in ("cs", "char"):
+            return []
+        active = [b for b in self.branches.values() if mode in b["modes"]]
+        if mode not in self.modes or self.mode_embed is None or self.mode_embed.shape[0] <= self.modes.index(mode) or not active:
+            raise ValueError(f"SnapRef (kludge): {label} has no '{mode}' mode (its modes: {', '.join(self.modes)}). "
+                             "Style mode needs weights with a style branch, such as snapref_v2s_pre1.")
+        for b in active:
+            if b["stream"] != "ref" or b["combine"] != "add":
+                raise ValueError(f"SnapRef (kludge): {label} uses a {b['stream']}-stream / {b['combine']} branch in mode "
+                                 f"'{mode}', which this node does not support. Use the SnapRef node for it.")
+        return active
 
     @staticmethod
     def _restore(tensors, key):
@@ -150,22 +199,30 @@ def _block_map(indices, dm):
                      "Only the native layout and Anima-2.9B's 28-to-40 expansion are supported.")
 
 
-def _lora_sets(ad, block_map):
+def _lora_sets(ad, block_map, branches=()):
     """-> (weight patches for the target LoRA, {module name: (down, up)} for the reference pass).
-    The reference pass runs on weights that already hold the target LoRA, so its delta is ref - tgt."""
+    The reference pass runs on weights that already hold the target LoRA, so its delta is ref - tgt, plus the
+    reference-stream branches of the mode (style)."""
     patches, ref_lora = {}, {}
     # one shared set, as for the patches of one LoRA file: 2.9B LoRA Remap then sees a single LoRA that reaches
     # block 39 on a 2.9B model and leaves it alone, wherever it is placed
     loaded_keys = set()
-    for name, streams in ad.lora.items():
-        if name.startswith("blocks."):
-            _, index, suffix = name.split(".", 2)
-            name = f"blocks.{block_map[int(index)]}.{suffix}"
+    names = list(ad.lora) + sorted({n for b in branches for n in b["modules"]} - set(ad.lora))
+    for name in names:
+        streams = ad.lora.get(name, {})
         downs, ups = [], []
         if "ref" in streams:
             down, up, scale = streams["ref"]
             downs.append(down)
             ups.append(up * scale)
+        for b in branches:
+            if name in b["modules"]:
+                down, up, scale = b["modules"][name]
+                downs.append(down)
+                ups.append(up * scale)
+        if name.startswith("blocks."):
+            _, index, suffix = name.split(".", 2)
+            name = f"blocks.{block_map[int(index)]}.{suffix}"
         if "tgt" in streams:
             down, up, scale = streams["tgt"]
             patches[f"diffusion_model.{name}.weight"] = LoRAAdapter(loaded_keys, (up, down, scale * down.shape[0], None, None, None))
@@ -365,8 +422,11 @@ class KludgeAnimaSnapRef:
             "vae": ("VAE",),
             "image": ("IMAGE", {"tooltip": "The reference picture (first image of a batch)."}),
             "adapter": (_adapter_files(), {"tooltip": "SnapRef weights in models/loras."}),
-            "mode": (["cs", "char"], {"tooltip": "cs: character and art style from the reference. "
-                                                 "char: character only; style from the model and the prompt."}),
+            "mode": (["cs", "char", "style"], {"tooltip": "cs: character and art style from the reference. "
+                                                          "char: character only; style from the model and the prompt. "
+                                                          "style: only the art style of the picture; write the "
+                                                          "character and the scene in the prompt (needs weights with "
+                                                          "a style branch, such as snapref_v2s_pre1)."}),
             "strength": ("FLOAT", {"default": 0.0, "min": -3.0, "max": 3.0, "step": 0.1,
                                    "tooltip": "Attention to the reference, log scale. 0 = as trained, +1 = about 2.7x "
                                               "more, -1 = about 2.7x less (the outfit follows the prompt more)."}),
@@ -407,6 +467,7 @@ class KludgeAnimaSnapRef:
         if path not in _adapters:
             _adapters[path] = _Adapter(path)
         ad = _adapters[path]
+        branches = ad.branches_for(mode, adapter)   # style needs a style branch: say so before any encoding
         block_map = _block_map(ad.block_indices, model.get_model_object("diffusion_model"))
         refs = [(px[:1], float(w)) for px, w in ((image, weight_1), (image_2, weight_2), (image_3, weight_3))
                 if px is not None and w > 0]
@@ -418,7 +479,7 @@ class KludgeAnimaSnapRef:
         biases = [float(strength) + math.log(w) for _, w in refs]
         uncond_bias = None if fidelity >= 1.0 or ref_in_uncond else math.log(max(1.0 - float(fidelity), 1e-6))
         cond = clip.encode_from_tokens_scheduled(clip.tokenize(ref_caption.strip()))[0]
-        patches, ref_lora = _lora_sets(ad, block_map)
+        patches, ref_lora = _lora_sets(ad, block_map, branches)
 
         _patch_attention()
         m = model.clone()

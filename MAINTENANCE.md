@@ -5,7 +5,8 @@ Known risks and what to check after updating ComfyUI, comfy-kitchen or torch.
 Tested with ComfyUI 0.43.0, comfy-kitchen 0.2.40, torch 2.14.1+cu130 (2026-10-29; Spectrum and SPEED 2026-11-01).
 Spectrum on MOSS-Image and on MiniMax H3: ComfyUI 0.45.0, comfy-kitchen 0.2.41 (2026-11-18).
 Guider Track Model: ComfyUI 0.45.0, comfy-aimdo 0.6.0 (2026-11-18).
-SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20).
+SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20);
+style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24).
 Recheck after updating any of these. The quickest check for each node is listed with it.
 
 ## Block Compile — the stopgap one, steps off ComfyUI's direction
@@ -226,11 +227,23 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
 
 - What it is: a second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent to the
   SnapRef node (https://github.com/ArcAnima/SnapRef, `comfyui_nodes/snapref`), which is the reference
-  for every check below. Tested against node commit 87bdacd with `snapref_v2a.safetensors`.
+  for every check below. Tested against node commit 87bdacd with `snapref_v2a.safetensors`, and against
+  39e6b32 with `snapref_v2s_pre1.safetensors` (style mode, 2026-11-24).
 - Replaces `comfy.ldm.cosmos.predict2.Attention.forward` for the whole process the first time the node
-  runs. Modules without `_ksr_state` (everything except a model being sampled with this node) fall
-  through to the original function. If another pack replaces the same method, the one installed last
-  wraps the other; the SnapRef node patches per instance and is not affected.
+  runs, and gives the class the defaults `_ksr_state = None` etc. Modules whose `_ksr_state` is None
+  (everything except a model being sampled with this node) fall through to the original function. If
+  another pack replaces the same method, the one installed last wraps the other; the SnapRef node
+  patches per instance and is not affected.
+- Right after installing the patch the node calls `torch.compiler.reset()`. Blocks compiled earlier in
+  the session (a generation without this node, then the node switched on) have the original forward
+  inlined, and dynamo has no guard that notices a replaced class method: without the reset they keep
+  running and never read the reference, with no error, no warning and no recompile. This was a bug in
+  the first version of the node (found 2026-11-24). The cost is one more compile, once per session.
+- Weight versions: v2s adds mode-gated branch LoRAs (`anima_ref_kv.branch.<branch>.<module>.down / up /
+  alpha`, metadata `branches`). Only branches of the reference stream are supported; they join the hooks
+  of the reference pass, so the target forward and its speed do not change. A target-stream branch
+  would have to act only on the rows that read the reference, which a merged LoRA cannot do: the node
+  raises an error for such a file in that mode instead of rendering something else.
 - Relies on internals:
   - `predict2.Attention`: `forward(x, context, rope_emb, transformer_options)`, `compute_qkv` returning
     q/k/v as `[batch, tokens, heads, dim]`, `compute_attention`, `attn_op`, `comfy_attention`,
@@ -264,6 +277,14 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - Placed in front of Anima Block Compile it still works, but every change of the reference rebuilds
     the model (`model.clone(disable_dynamic=True)`) and recompiles; after 8 rebuilds in one server the
     recompile limit is reached and blocks run uncompiled. Keep it after Block Compile.
+  - Each kind of call is its own compiled variant of the block (no reference, reference, with a
+    strength / weight / fidelity mask, every row reading, another model instance). A long session that
+    goes through more than 8 of them reaches torch's recompile limit; later variants then run
+    uncompiled (correct, about 1 s slower per image). Seen once in a 13-prompt test that changed
+    everything; a server restart clears it.
+  - The compiled-before-patch case above: if `torch.compiler.reset()` stops clearing compiled code, or
+    dynamo starts caching across it, the reference is ignored again in sessions that begin without the
+    node. The transition check below catches it.
 - The target LoRA patches share one `loaded_keys` set so that 2.9B LoRA Remap sees them as one LoRA
   reaching block 39 on a 2.9B model and does not move them.
 - Follow the SnapRef node when it changes: new weight versions may add streams, modes or targets
@@ -285,6 +306,21 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - Unload: after `POST /free {"unload_models": true}` GPU memory must return to the idle level
     (1.3 GB here after a run with two references that had 7.0 GB in use).
   - 2.9B: SnapRef followed by 2.9B LoRA Remap must be bit-identical to SnapRef alone.
+  - Transitions with Block Compile (`transitions.py`): one server runs no reference → reference → no
+    reference → strength → other seed → fidelity → two references → another picture → style → 2.9B
+    without and with reference → back, and a second server starts with the reference. Every image must
+    match the same prompt on a fresh server: identical, or 20–27 dB (see the next point). An ignored
+    reference shows as 9–11 dB. 13 of 13 and 8 of 8 matched; before the reset was added, the seven
+    2B reference prompts that followed the no-reference start were all wrong.
+  - Do not expect bit-identical images between server runs with Block Compile. After the first run with
+    another reference size, the same first prompt on fresh servers gave a different image than before
+    (22–27 dB apart, the same picture to the eye) and then stayed at that new result in 4 of 4 fresh
+    servers. The likely cause, not isolated: torch keeps on disk which tensor dimensions changed size
+    (`automatic_dynamic_local_pgo` is on, cache in `%TEMP%\torchinductor_*`) and compiles later
+    processes with those dimensions dynamic.
+  - Style mode (v2s): same-computation check as above, 47–53 dB for style, style with two pictures and a
+    weight, style with strength and style with ref_in_uncond; cs with the v2s file must be bit-identical
+    to cs with the v2a file. Speed with Block Compile 7.05 s, the same as cs.
 
 ## Releasing to the Comfy Registry
 

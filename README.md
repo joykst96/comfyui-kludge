@@ -65,12 +65,17 @@ only the scene in the prompt. It computes what the SnapRef node computes, but pa
 way that keeps int8 models fast and works with Anima Block Compile. Measured on Anima 2B int8 convrot,
 1024², 30 steps, one reference: 7.0 s with Block Compile (6.2 s without a reference) and 8.0 s without
 compile (7.2–7.9 s); the SnapRef node takes 12.9–15.5 s there and fails with Block Compile. Put the
-weights (`snapref_v2a.safetensors`) in `models/loras`; the SnapRef node itself is not needed. Put this
+weights (`snapref_v2a.safetensors`, or `snapref_v2s_pre1.safetensors` for style mode) in `models/loras`;
+the SnapRef node itself is not needed. Put this
 node after Anima Block Compile: in front of it, every change of the reference or its settings rebuilds
 and recompiles the model. `mode` cs takes character and art style from the picture, char the character
-only. `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit; `image_2` / `image_3`
+only. `mode` style (v2s weights) takes only the art style: write the character and the scene in the
+prompt, and give one or more pictures in the style you want; it costs the same time as cs.
+`strength` below 0 or `fidelity` below 1 lets the prompt change the outfit; `image_2` / `image_3`
 add views of the same character (a full-body view fixes the lower body), with `weight_1..3` for how much
 each counts. Keeps the reference in VRAM until the model is unloaded: about 0.9 GB per 1 MP picture.
+The first time the node runs in a session it drops torch's compiled code once, so blocks compiled
+before it are compiled again (otherwise they would ignore the reference).
 Works on Anima 2.9B (blocks are mapped) and with other LoRAs, 2.9B LoRA Remap and Spectrum. Not
 included from the SnapRef node: `ref_guidance`, `use_batch` and the picture-picker node. The weights
 are a derivative of Anima (CircleStone non-commercial license) and are not part of this repository.
