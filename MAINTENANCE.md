@@ -323,6 +323,14 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     mode and the keys/values are concatenated as for several references of one mode. With `same` (the
     default) the computation must not change: the single-mode checks above gave the same numbers after
     it was added. If SnapRef ships a trained character + style combination, follow that instead.
+  - Six picture inputs (`image` … `image_6`, 2026-11-27; three before): the new inputs are appended
+    after the older optional inputs so that saved workflows keep their widget order; keep appending.
+    Check when the inputs change, without Block Compile so that runs are bit-reproducible
+    (`ext_check.py`): the graphs of the older inputs (mixed modes with three pictures, one picture in
+    cs, two with a weight and strength, stitch, fidelity 0.6) must be bit-identical before and after,
+    and the same pictures in other slots (1, 4, 6 and 1, 5) bit-identical to slots 1, 2, 3 and 1, 2.
+    Memory grows with every picture (about 0.9 GB per megapixel): six at 1 MP reached 15.9 GB on a
+    16 GB card and times became erratic; that is expected, not a regression.
   - Style mode (v2s): same-computation check as above, 47–53 dB for style, style with two pictures and a
     weight, style with strength and style with ref_in_uncond; cs with the v2s file must be bit-identical
     to cs with the v2a file. Speed with Block Compile 7.05 s, the same as cs.

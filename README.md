@@ -71,13 +71,20 @@ node after Anima Block Compile: in front of it, every change of the reference or
 and recompiles the model. `mode` cs takes character and art style from the picture, char the character
 only. `mode` style (v2s weights) takes only the art style: write the character and the scene in the
 prompt, and give one or more pictures in the style you want; it costs the same time as cs.
-Experimental: `mode_2` / `mode_3` read `image_2` / `image_3` in another mode than `image`, for example a
+Experimental: `mode_2` … `mode_6` read `image_2` … `image_6` in another mode than `image`, for example a
 character picture in char and a style picture in style, with a scene-only prompt. The SnapRef weights
 were not trained for that; in a small test the character held and the art style followed three of
 four style pictures clearly, while outfit details and skin tone drifted more than with one mode.
-`strength` below 0 or `fidelity` below 1 lets the prompt change the outfit; `image_2` / `image_3`
-add views of the same character (a full-body view fixes the lower body), with `weight_1..3` for how much
-each counts. Keeps the reference in VRAM until the model is unloaded: about 0.9 GB per 1 MP picture.
+With two or three character pictures of different characters, describe each one in the prompt in a
+sentence (hair, eyes, outfit): with a scene-only prompt they blend into one design. Small items
+(glasses, eye color) still wander between the characters. Several pictures of one style add up in
+strength (three at weight 0.35 look like one at weight 1); beyond one or two the faces and skin tones
+of the style pictures start to show.
+`strength` below 0 or `fidelity` below 1 lets the prompt change the outfit; `image_2` … `image_6`
+add views of the same character (a full-body view fixes the lower body), with `weight_1..6` for how much
+each counts and `mode_2..6` for mixed modes. Keeps the reference in VRAM until the model is unloaded:
+about 0.9 GB per 1 MP picture, so from five pictures on lower `ref_megapixels` (six pictures at 1 MP
+filled a 16 GB card and ran at 27–224 s per image; at 0.5 MP 8.0 s).
 The first time the node runs in a session it drops torch's compiled code once, so blocks compiled
 before it are compiled again (otherwise they would ignore the reference).
 Works on Anima 2.9B (blocks are mapped) and with other LoRAs, 2.9B LoRA Remap and Spectrum. Not

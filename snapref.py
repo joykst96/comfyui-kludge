@@ -457,6 +457,14 @@ class KludgeAnimaSnapRef:
             "mode_3": (["same", "cs", "char", "style"], {"tooltip": "Experimental: the mode of image_3."}),
             "ref_in_uncond": ("BOOLEAN", {"default": False, "tooltip": "The negative branch reads the reference fully "
                                           "(same as fidelity 0): weaker reference, closer to the prompt."}),
+            # pictures 4-6: appended after the older inputs so that saved workflows keep their widget order
+            **{f"image_{i}": ("IMAGE", {"tooltip": "A further reference picture (six in all). Each picture of one "
+                                                   "megapixel takes about 0.9 GB of GPU memory and a little time."})
+               for i in (4, 5, 6)},
+            **{f"weight_{i}": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
+                                         "tooltip": f"How much image_{i} counts."}) for i in (4, 5, 6)},
+            **{f"mode_{i}": (["same", "cs", "char", "style"], {"tooltip": f"Experimental: the mode of image_{i}."})
+               for i in (4, 5, 6)},
         }}
 
     RETURN_TYPES = ("MODEL",)
@@ -468,14 +476,16 @@ class KludgeAnimaSnapRef:
 
     def apply(self, model, clip, vae, image, adapter, mode, strength, fidelity, image_2=None, image_3=None,
               weight_1=1.0, weight_2=1.0, weight_3=1.0, multi_layout="separate", ref_megapixels=1.0, ref_caption="",
-              ref_in_uncond=False, mode_2="same", mode_3="same"):
+              ref_in_uncond=False, mode_2="same", mode_3="same", image_4=None, image_5=None, image_6=None,
+              weight_4=1.0, weight_5=1.0, weight_6=1.0, mode_4="same", mode_5="same", mode_6="same"):
         path = folder_paths.get_full_path_or_raise("loras", adapter)
         if path not in _adapters:
             _adapters[path] = _Adapter(path)
         ad = _adapters[path]
         block_map = _block_map(ad.block_indices, model.get_model_object("diffusion_model"))
         refs = [(px[:1], float(w), mode if m == "same" else m)
-                for px, w, m in ((image, weight_1, mode), (image_2, weight_2, mode_2), (image_3, weight_3, mode_3))
+                for px, w, m in ((image, weight_1, mode), (image_2, weight_2, mode_2), (image_3, weight_3, mode_3),
+                                 (image_4, weight_4, mode_4), (image_5, weight_5, mode_5), (image_6, weight_6, mode_6))
                 if px is not None and w > 0]
         if not refs:
             raise ValueError("SnapRef (kludge): every reference has weight 0")
