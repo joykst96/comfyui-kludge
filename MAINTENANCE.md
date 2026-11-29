@@ -427,3 +427,5 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - 2026-11-21, version 0.1.0, comfy-cli through uvx: validate passed, 17 files in the archive.
   - 2026-11-24, version 0.1.2 (SnapRef style mode, mixed modes, and the fix for the reference being
     ignored after a compiled run, which 0.1.0 and 0.1.1 have): validate passed, 17 files.
+  - 2026-11-30, version 0.1.3 (Anima NegPip, SnapRef six picture inputs): validate passed, 18 files
+    (`negpip.py` added).
