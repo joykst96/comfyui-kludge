@@ -7,6 +7,7 @@ Spectrum on MOSS-Image and on MiniMax H3: ComfyUI 0.45.0, comfy-kitchen 0.2.41 (
 Guider Track Model: ComfyUI 0.45.0, comfy-aimdo 0.6.0 (2026-11-18).
 SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20);
 style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24).
+NegPip: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 (2026-11-29).
 Recheck after updating any of these. The quickest check for each node is listed with it.
 
 ## Block Compile — the stopgap one, steps off ComfyUI's direction
@@ -334,6 +335,51 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - Style mode (v2s): same-computation check as above, 47–53 dB for style, style with two pictures and a
     weight, style with strength and style with ref_in_uncond; cs with the v2s file must be bit-identical
     to cs with the v2a file. Speed with Block Compile 7.05 s, the same as cs.
+
+## NegPip — class-level hook on Anima's text embedding, an attn2_patch in the DiT cross-attention
+
+- Written from the idea only (NegPiP); there is no other implementation to compare against inside this
+  repository. Checks are against the core model itself (same output without negative weights) and by eye.
+- Relies on core code (ComfyUI 0.45.0 line numbers):
+  - `comfy/ldm/anima/model.py` `Anima.preprocess_text_embeds` (l. 198–208): runs the LLM adapter, multiplies
+    by `t5xxl_weights`, pads to 512 tokens. The node wraps it on the class (once, the first time the node
+    runs) and calls it twice for a prompt with negative weights: unweighted, then weights itself. If core
+    changes what the function does to the weights (e.g. stops multiplying, normalizes them), the hook must
+    follow. The hook falls through unless the model instance has `kludge_negpip` (set by an object patch),
+    so other models in the process are untouched.
+  - `comfy/model_base.py` `Anima.extra_conds` (l. 1548–1567): calls `preprocess_text_embeds` once while the
+    conds are built (inference mode), so the result is in `c_crossattn`. If core moves that call into the
+    per-step forward, the hook still runs (it is the same function) but costs an adapter pass per step.
+  - `comfy/text_encoders/anima.py` (l. 24, 41–42): Qwen3 weights forced to 1.0, the prompt weights arrive as
+    `t5xxl_weights`, one per T5 token. `comfy/sd1_clip.py` `token_weights` parses `(tag:-1)` with `float()`.
+  - `comfy/ldm/cosmos/predict2.py` `Attention.compute_qkv` (l. 164–179): `attn2_patch` gets the context as both
+    k and v input before `k_proj`/`v_proj` and may replace them. The node's patch splits a context of twice
+    the width (`[adapter * |w|, adapter * w]`) and leaves a normal one alone. `k_proj`/`v_proj` have no bias and
+    `k_norm` is an RMSNorm, which is why the sign can sit on the input. If the patch hook moves or goes away,
+    a doubled context reaches `k_proj` and fails with a shape error (not silently).
+- Must not keep a bound method or module from node time: Anima Block Compile clones with
+  `disable_dynamic=True`, which builds a new model object (`comfy/model_patcher.py` `clone`, l. 437–447) and
+  copies the object patches. The first version captured `preprocess_text_embeds` as a bound method and, with
+  Block Compile and a LoRA, ran the old model's adapter without the merged LoRA weights: images differed from
+  the model without the node even with no negative weights, and no error was raised.
+- Block Compile: the doubled context changes the `crossattn_emb` shape, which dynamo guards, so a compiled block
+  never runs a context of the other kind. The first switch in a server recompiles each block once (2–4 s in total).
+  Nothing is passed through `transformer_options` (whose guards Block Compile filters out).
+- CFG above 1: a cond with negative weights and one without no longer batch together (different widths).
+- Check (2B int8 convrot + Turbo LoRA, euler/simple, 8 steps, CFG 1, empty negative, 1024², seeds 3001–3003;
+  2.9B = SilvermoonMix 2.9B int8 convrot + Remap; scripts `p1_nocompile.py`, `p2_compile_2b.py`, `p5_edge.py`
+  in the 2026-11-29 test folder):
+  - prompt without negative weights: NegPip vs no node bit-identical, 2B without compile and with Block
+    Compile, 2.9B with Block Compile; also for a prompt past 512 T5 tokens and for `(tag:0)`.
+  - Block Compile, one server each: no node → NegPip, NegPip → no node, NegPip without → with negative weights;
+    every image bit-identical to the same key from a fresh single-config server; no `recompile_limit` lines.
+  - by eye: `..., (simple background:-1), (white background:-1)` gives detailed backgrounds; the 12 usual
+    negatives at `:-1` give a clean picture (without the node: smudged, washed-out); `(smile:-1)` gives a
+    neutral face. SCENES (20, 2B and 2.9B) with the 12 negatives appended: no broken image.
+  - also run without errors and look right: negatives past token 512, `-0.5`, `((tag:-1))`, CFG 2 (negative
+    weights in the positive, and in the negative prompt), batch 2.
+  - speed (same seeds, fresh server per config): 2B 1.2–1.4 s, 2.9B 1.65–1.77 s per image with and without the
+    node; the spread is run-to-run noise (a prompt without negative weights, i.e. identical work, varied as much).
 
 ## Releasing to the Comfy Registry
 

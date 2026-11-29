@@ -2,6 +2,7 @@ from .block_compile import KludgeAnimaBlockCompile
 from .guider_track import KludgeGuiderTrackModel
 from .int8_quantize import KludgeAnimaInt8Quantize
 from .lora_remap import KludgeAnima29BLoraRemap
+from .negpip import KludgeAnimaNegPip
 from .snapref import KludgeAnimaSnapRef
 from .spectrum import KludgeAnimaSpectrum
 from .speed import KludgeAnimaSPEED
@@ -14,6 +15,7 @@ NODE_CLASS_MAPPINGS = {
     "KludgeAnimaBlockCompile": KludgeAnimaBlockCompile,
     "KludgeGuiderTrackModel": KludgeGuiderTrackModel,
     "KludgeAnimaSnapRef": KludgeAnimaSnapRef,
+    "KludgeAnimaNegPip": KludgeAnimaNegPip,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeAnimaInt8Quantize": "Anima INT8 Quantize (kludge)",
@@ -23,4 +25,5 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeAnimaBlockCompile": "Anima Block Compile (kludge)",
     "KludgeGuiderTrackModel": "Guider Track Model (kludge)",
     "KludgeAnimaSnapRef": "Anima SnapRef (kludge)",
+    "KludgeAnimaNegPip": "Anima NegPip (kludge)",
 }

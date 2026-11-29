@@ -8,7 +8,7 @@ This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
 ```
 Load Diffusion Model → Anima INT8 Quantize → LoRA loader(s) → Anima 2.9B LoRA Remap
-  → Anima SPEED → Spectrum → Anima Block Compile → Anima SnapRef → KSampler
+  → Anima NegPip → Anima SPEED → Spectrum → Anima Block Compile → Anima SnapRef → KSampler
 ```
 
 Every node is optional; keep the order.
@@ -29,6 +29,20 @@ Same result as a pre-quantized `int8_tensorwise` file. Put it right after Load D
 **Anima 2.9B LoRA Remap** (`KludgeAnima29BLoraRemap`) — lets 2B Anima LoRAs work on Anima 2.9B by
 moving their patches onto the 2.9B blocks they came from. Put it after the LoRA loaders (LoRA
 Manager, core LoRA loader, ...). LoRAs already made for 2.9B and 2B models are left alone.
+
+**Anima NegPip** (`KludgeAnimaNegPip`) — negative prompt weights: `(tag:-1)` in the positive prompt
+steers the picture away from the tag. Meant for CFG 1 (Turbo LoRA), where the negative prompt is not
+used at all; e.g. the usual negatives as `, (worst quality:-1), (low quality:-1), ...` at the end of the
+positive, or `(simple background:-1), (white background:-1)` for a detailed background. Without this node
+ComfyUI multiplies the whole text embedding by -1, which breaks the picture (washed-out colors, wrong hair
+and clothes, smudges); with it the attention keys keep the tag as usual and only the values are flipped.
+Only the MODEL goes through it; prompts are written in the normal CLIP Text Encode. Put it before Anima
+Block Compile. A prompt without negative weights gives the same image, bit for bit, as without the node.
+No measurable cost per image (Turbo, 8 steps, 1024², Block Compile: 2B about 1.3 s, 2.9B about 1.7 s
+with or without it); with Block Compile the first switch between prompts with and without negative
+weights recompiles once (2–4 s). At CFG above 1 a positive with negative weights and a negative
+without them are run as two batches instead of one. Anima 2B and 2.9B. The idea is NegPiP by
+hako-mikan; the first ComfyUI version is by laksjdjf. This node was written from scratch from the idea, without reading their code.
 
 **Spectrum** (`KludgeAnimaSpectrum`) — Spectrum feature forecasting: on most steps the
 transformer blocks are skipped and their output is predicted from earlier steps. A model patch, so the
@@ -111,6 +125,8 @@ Parts follow other projects' code, whose licenses and notices are kept:
 - `block_compile.py`: AnimaBlockCompile from anima_lora by Seunghyun Ji (MIT, LICENSE-anima-lora).
 - `spectrum.py`, `speed.py`: ComfyUI-Spectrum-KSampler by sorryhyun (MIT, LICENSE-spectrum-ksampler);
   the spectral expansion in `speed.py` follows anima_lora's `spd_core` (LICENSE-anima-lora).
+- `negpip.py`: this pack's own code (MIT); only the idea comes from NegPiP (see Thanks), no code was
+  taken from any NegPip implementation.
 - `snapref.py`: the weight file loading, reference encoding and reference image handling follow the
   ComfyUI node of SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref). The file's header lists
   what was taken and what was changed.
@@ -128,6 +144,10 @@ These projects were referenced while making this pack. Thank you to their author
   (`networks/spd_core.py`) and the method notes behind Spectrum and SPEED on Anima.
 - [SnapRef](https://github.com/ArcAnima/SnapRef) by ArcAnima: the reference adapter, its weights and
   the node that the SnapRef node here follows and was checked against, setting by setting.
+- [NegPiP](https://github.com/hako-mikan/sd-webui-negpip) by hako-mikan: the idea behind the NegPip
+  node (negative weights on the attention values only). Its code was not read or used.
+- [cd-tuner_negpip-ComfyUI](https://github.com/laksjdjf/cd-tuner_negpip-ComfyUI) by laksjdjf: the first
+  NegPip for ComfyUI. Its code was not read or used either.
 - [ComfyUI-EasyUseAnima](https://github.com/n0va39/ComfyUI-EasyUseAnima) by n0va39: its 2.9B LoRA
   support uses the same 2B → 2.9B block table, which helped confirm the mapping. Its AiO sampler
   showed how Spectrum and SPEED are used in practice.
