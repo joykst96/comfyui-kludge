@@ -343,43 +343,69 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
 - Relies on core code (ComfyUI 0.45.0 line numbers):
   - `comfy/ldm/anima/model.py` `Anima.preprocess_text_embeds` (l. 198–208): runs the LLM adapter, multiplies
     by `t5xxl_weights`, pads to 512 tokens. The node wraps it on the class (once, the first time the node
-    runs) and calls it twice for a prompt with negative weights: unweighted, then weights itself. If core
-    changes what the function does to the weights (e.g. stops multiplying, normalizes them), the hook must
-    follow. The hook falls through unless the model instance has `kludge_negpip` (set by an object patch),
-    so other models in the process are untouched.
+    runs) and, for a prompt with a negative weight, calls it unweighted and builds a 4-D context
+    `(B, N, 2, D)` = `[adapter * |w|, adapter * w]`. If core changes what the function does to the weights
+    (stops multiplying, normalizes them), the hook must follow. The hook falls through unless the model
+    instance has `kludge_negpip` (set by an object patch), so other models in the process are untouched.
   - `comfy/model_base.py` `Anima.extra_conds` (l. 1548–1567): calls `preprocess_text_embeds` once while the
-    conds are built (inference mode), so the result is in `c_crossattn`. If core moves that call into the
-    per-step forward, the hook still runs (it is the same function) but costs an adapter pass per step.
+    conds are built (inference mode) and puts the result in `c_crossattn` as `CONDRegular` (batch concat only,
+    so a 4-D tensor passes). If core moves the call into the per-step forward, the hook still runs (same
+    function) but costs an adapter pass per step.
   - `comfy/text_encoders/anima.py` (l. 24, 41–42): Qwen3 weights forced to 1.0, the prompt weights arrive as
-    `t5xxl_weights`, one per T5 token. `comfy/sd1_clip.py` `token_weights` parses `(tag:-1)` with `float()`.
+    `t5xxl_weights`, one per T5 token, next to `t5xxl_ids` in the conditioning dict. The node appends the
+    negative's Qwen3 states, `t5xxl_ids` and `t5xxl_weights * -strength` to the positive's (and
+    `attention_mask`, which Anima does not read today). If the Anima conditioning dict changes keys, the join
+    must follow. `comfy/sd1_clip.py` `token_weights` parses `(tag:-1)` with `float()`.
   - `comfy/ldm/cosmos/predict2.py` `Attention.compute_qkv` (l. 164–179): `attn2_patch` gets the context as both
-    k and v input before `k_proj`/`v_proj` and may replace them. The node's patch splits a context of twice
-    the width (`[adapter * |w|, adapter * w]`) and leaves a normal one alone. `k_proj`/`v_proj` have no bias and
-    `k_norm` is an RMSNorm, which is why the sign can sit on the input. If the patch hook moves or goes away,
-    a doubled context reaches `k_proj` and fails with a shape error (not silently).
+    k and v input before `k_proj`/`v_proj` and may replace them. The node's patch splits a 4-D context
+    (`[:, :, 0]` to k, `[:, :, 1]` to v) and leaves a 3-D one alone. `k_proj`/`v_proj` have no bias and `k_norm`
+    is an RMSNorm, which is why the sign can sit on the input. If the patch hook moves or goes away, a 4-D
+    context reaches `k_proj` and fails with a shape error (not silently).
+  - `nodes.py` `ConditioningZeroOut` for `negative_out = zero_out` (zeroes the Qwen3 states, keeps the T5 ids).
+- The negative's `</s>` (T5 id 1) is dropped when it is appended. Flipped, it washes the whole picture out
+  (soft, painterly, faded), in every way of joining tried; inline `(tag:-1)` never flips it.
+- Joint adapter pass, not separate: the positive and the negative go through Anima's LLM adapter together.
+  Also tried (2026-11-29): each through the adapter on its own, outputs joined (segment lengths in the
+  conditioning dict, handed over by a second class hook on `model_base.Anima.extra_conds`). It kept more of the
+  plain picture and removed less (2.9B: a real background on about 2 of 6 seeds vs 6 of 6; a smile left on 1
+  of 6), and needed the extra hook and a custom conditioning key. Joint gives nearly the same pictures as
+  writing the negative inline as `(tag:-1)`.
 - Must not keep a bound method or module from node time: Anima Block Compile clones with
   `disable_dynamic=True`, which builds a new model object (`comfy/model_patcher.py` `clone`, l. 437–447) and
-  copies the object patches. The first version captured `preprocess_text_embeds` as a bound method and, with
-  Block Compile and a LoRA, ran the old model's adapter without the merged LoRA weights: images differed from
-  the model without the node even with no negative weights, and no error was raised.
-- Block Compile: the doubled context changes the `crossattn_emb` shape, which dynamo guards, so a compiled block
-  never runs a context of the other kind. The first switch in a server recompiles each block once (2–4 s in total).
-  Nothing is passed through `transformer_options` (whose guards Block Compile filters out).
-- CFG above 1: a cond with negative weights and one without no longer batch together (different widths).
-- Check (2B int8 convrot + Turbo LoRA, euler/simple, 8 steps, CFG 1, empty negative, 1024², seeds 3001–3003;
-  2.9B = SilvermoonMix 2.9B int8 convrot + Remap; scripts `p1_nocompile.py`, `p2_compile_2b.py`, `p5_edge.py`
-  in the 2026-11-29 test folder):
-  - prompt without negative weights: NegPip vs no node bit-identical, 2B without compile and with Block
-    Compile, 2.9B with Block Compile; also for a prompt past 512 T5 tokens and for `(tag:0)`.
-  - Block Compile, one server each: no node → NegPip, NegPip → no node, NegPip without → with negative weights;
-    every image bit-identical to the same key from a fresh single-config server; no `recompile_limit` lines.
-  - by eye: `..., (simple background:-1), (white background:-1)` gives detailed backgrounds; the 12 usual
-    negatives at `:-1` give a clean picture (without the node: smudged, washed-out); `(smile:-1)` gives a
-    neutral face. SCENES (20, 2B and 2.9B) with the 12 negatives appended: no broken image.
-  - also run without errors and look right: negatives past token 512, `-0.5`, `((tag:-1))`, CFG 2 (negative
-    weights in the positive, and in the negative prompt), batch 2.
-  - speed (same seeds, fresh server per config): 2B 1.2–1.4 s, 2.9B 1.65–1.77 s per image with and without the
-    node; the spread is run-to-run noise (a prompt without negative weights, i.e. identical work, varied as much).
+  copies the object patches. A version that captured `preprocess_text_embeds` as a bound method ran, with
+  Block Compile and a LoRA, the old model's adapter without the merged LoRA weights, with no error.
+- Block Compile and the 4-D context: the split must be told apart by tensor rank, not size. A version that
+  doubled the feature dim (`(B, N, 2D)`) crashed (`int8_linear`: inner dimensions must match) after
+  NegPip, then no node at another prompt length, then NegPip past 512 tokens: dynamo had seen both widths, made
+  that dim dynamic, and a block traced for the model without the node (no split; the int8 linear is an opaque
+  op that pins no size) took the doubled context. Rank is always static in dynamo's guards. Nothing is passed
+  through `transformer_options`, whose guards Block Compile filters out.
+- Place after Block Compile: Block Compile's `torch.compile` happens when its node runs and the APPLY_MODEL
+  wrapper only swaps the compiled blocks in, so the clone NegPip makes keeps them. In front of Block Compile,
+  every prompt change would re-run Block Compile (new clone, new compile).
+- CFG above 1: a 4-D cond and a 3-D uncond don't batch together; 3.67 s to 4.68 s at CFG 4.5 (er_sde 30 steps,
+  Spectrum, Block Compile, 2B).
+- Testing across servers: with Block Compile, a fresh server can reuse inductor's on-disk cache from an earlier
+  server that traced a different shape, and then gives slightly different images (PSNR 23–28 dB, both fine)
+  than a fresh server did before. Seen with and without this node. Bit-identity checks between servers are
+  only valid with the same cache history, or with `TORCHINDUCTOR_FX_GRAPH_CACHE=0` and
+  `TORCHINDUCTOR_AUTOGRAD_CACHE=0`; comparisons inside one server are not affected.
+- Check (2B int8 convrot + Turbo LoRA, euler/simple, 8 steps, CFG 1, 1024², seeds 3001–3003; 2.9B =
+  SilvermoonMix 2.9B int8 convrot + Remap; scripts `r1_verify.py`, `r2_more.py`, `q3_compare.py` in the
+  2026-11-29 test folder):
+  - `enabled` off, and on with no negative weights and an empty negative: bit-identical to no node, without
+    compile and with Block Compile; also prompts past 512 T5 tokens.
+  - Block Compile, one server each: no node then NegPip, NegPip then no node, toggling on/off/no node per seed,
+    and long/short prompts interleaved with the node on and off: every image bit-identical to the same key
+    from a fresh single-config server (same cache history); no `recompile_limit` lines. 12 different prompts
+    in a row with the node on: steady 1.4–1.7 s, no recompile.
+  - by eye: negative `simple background, white background` gives detailed backgrounds; `red neckerchief,
+    red bow` gives other neckwear; `smile` a neutral face; the 12 usual negatives a clean picture (written
+    inline at `:-1` without the node: smudged, washed-out). SCENES (20, 2B and 2.9B) with the 12 negatives:
+    no broken image.
+  - bypass (Ctrl+B, frontend 1.58.5): KSampler gets model from Block Compile, positive and negative from their
+    own encoders (checked with `app.graphToPrompt()`).
+  - CFG 4.5 default setup with `negative_out` keep and zero_out: runs without errors.
 
 ## Releasing to the Comfy Registry
 

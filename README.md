@@ -8,7 +8,7 @@ This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
 ```
 Load Diffusion Model → Anima INT8 Quantize → LoRA loader(s) → Anima 2.9B LoRA Remap
-  → Anima NegPip → Anima SPEED → Spectrum → Anima Block Compile → Anima SnapRef → KSampler
+  → Anima SPEED → Spectrum → Anima Block Compile → Anima SnapRef → Anima NegPip → KSampler
 ```
 
 Every node is optional; keep the order.
@@ -29,20 +29,6 @@ Same result as a pre-quantized `int8_tensorwise` file. Put it right after Load D
 **Anima 2.9B LoRA Remap** (`KludgeAnima29BLoraRemap`) — lets 2B Anima LoRAs work on Anima 2.9B by
 moving their patches onto the 2.9B blocks they came from. Put it after the LoRA loaders (LoRA
 Manager, core LoRA loader, ...). LoRAs already made for 2.9B and 2B models are left alone.
-
-**Anima NegPip** (`KludgeAnimaNegPip`) — negative prompt weights: `(tag:-1)` in the positive prompt
-steers the picture away from the tag. Meant for CFG 1 (Turbo LoRA), where the negative prompt is not
-used at all; e.g. the usual negatives as `, (worst quality:-1), (low quality:-1), ...` at the end of the
-positive, or `(simple background:-1), (white background:-1)` for a detailed background. Without this node
-ComfyUI multiplies the whole text embedding by -1, which breaks the picture (washed-out colors, wrong hair
-and clothes, smudges); with it the attention keys keep the tag as usual and only the values are flipped.
-Only the MODEL goes through it; prompts are written in the normal CLIP Text Encode. Put it before Anima
-Block Compile. A prompt without negative weights gives the same image, bit for bit, as without the node.
-No measurable cost per image (Turbo, 8 steps, 1024², Block Compile: 2B about 1.3 s, 2.9B about 1.7 s
-with or without it); with Block Compile the first switch between prompts with and without negative
-weights recompiles once (2–4 s). At CFG above 1 a positive with negative weights and a negative
-without them are run as two batches instead of one. Anima 2B and 2.9B. The idea is NegPiP by
-hako-mikan; the first ComfyUI version is by laksjdjf. This node was written from scratch from the idea, without reading their code.
 
 **Spectrum** (`KludgeAnimaSpectrum`) — Spectrum feature forecasting: on most steps the
 transformer blocks are skipped and their output is predicted from earlier steps. A model patch, so the
@@ -104,6 +90,25 @@ before it are compiled again (otherwise they would ignore the reference).
 Works on Anima 2.9B (blocks are mapped) and with other LoRAs, 2.9B LoRA Remap and Spectrum. Not
 included from the SnapRef node: `ref_guidance`, `use_batch` and the picture-picker node. The weights
 are a derivative of Anima (CircleStone non-commercial license) and are not part of this repository.
+
+**Anima NegPip** (`KludgeAnimaNegPip`) — a negative prompt that works at CFG 1 (Turbo LoRA), where the
+sampler ignores the negative. It sits between the model/positive/negative and the KSampler (MODEL,
+positive and negative in; the same three out) and appends the negative prompt to the positive with
+negative weights: `blurry` counts as `(blurry:-1)`, `(blurry:1.3)` as `-1.3`, times `strength`. Negative
+weights written straight into the positive, like `(simple background:-1)`, work the same way. Without
+this node ComfyUI multiplies the whole text embedding by -1, which breaks the picture (washed-out colors,
+wrong hair and clothes, smudges); with it the attention keys keep the tag as usual and only the values
+are flipped. `enabled` off passes all three inputs through untouched (bit-identical to not having the
+node); it is an input socket, so an outside switch can turn it off, e.g. for CFG above 1. `strength` 0 is
+not the same as off. `negative_out` sends the negative on as is (`keep`) or zeroed out (`zero_out`); it
+only matters at CFG above 1, where the negative now acts twice and cond and uncond are run as two
+batches (about +27% time at CFG 4.5). Put it after Anima Block Compile, right before the sampler: it
+re-runs whenever a prompt changes, and in front of Block Compile that would recompile every time.
+With Block Compile the first switch between prompts with and without negative weights recompiles once
+(2–4 s); after that, about +0.08 s per image on 2B and none measurable on 2.9B (Turbo, 8 steps, 1024²).
+A prompt without negative weights and an empty negative give the same image, bit for bit, as without the
+node. Anima 2B and 2.9B. The idea is NegPiP by hako-mikan; the first ComfyUI version is by laksjdjf.
+This node was written from scratch from the idea, without reading their code.
 
 **Guider Track Model** (`KludgeGuiderTrackModel`) — for workflows that sample through a guider
 (`BasicGuider` or `CFGGuider` → `SamplerCustomAdvanced`) with a model larger than VRAM. Without it,
