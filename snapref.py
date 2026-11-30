@@ -9,8 +9,9 @@ Parts of this file follow SnapRef's ComfyUI node (comfyui_nodes/snapref/__init__
 https://github.com/ArcAnima/SnapRef, Apache License 2.0, see LICENSE-snapref): the weight file
 loading and FP8 restore (_Adapter), the 2.9B block table, the RoPE positions and the forward of the
 reference stream (_rope, _encode_reference), the reference image sizing and stitching (_encode_image,
-_stitch), the cache key (_ref_digest), the branch LoRA format (v2s) and the meaning of mode / strength /
-weights / fidelity.
+_stitch), the cache key (_ref_digest), parking the cache on the CPU between runs and joining several
+references block by block (_RefSet, _concat_kv), the branch LoRA format (v2s) and the meaning of mode /
+strength / weights / fidelity.
 Changed here: how the model is patched and how the target forward runs.
 
   1. The target LoRA is merged into the weights as an ordinary ComfyUI LoRA patch. SnapRef adds it with
@@ -55,7 +56,7 @@ _BRANCH_PREFIX = "anima_ref_kv.branch."
 # Anima-2.9B inserts these blocks into the 28-block base
 _INSERTED_29B = frozenset((2, 5, 8, 11, 14, 17, 21, 24, 27, 30, 33, 36))
 _adapters = {}
-_cache = {}   # one reference set at a time: key -> (per-block (k, v), tokens per reference)
+_cache = {}   # key -> _RefSet, most recently used last; at most two, of one reference set (see _make_wrapper)
 _state = {"patched": False, "patches_uuid": None}
 
 
@@ -315,6 +316,44 @@ def _stitch(refs):
     return torch.cat(parts, dim=2)
 
 
+class _RefSet:
+    """Per-block (k, v) of the references for one target size. On the GPU only while it is being read: between
+    sampling runs it waits on the CPU, so that it takes no GPU memory from VAE decode or other workflows. The
+    CPU copy is made once and kept (the keys/values never change)."""
+
+    def __init__(self, kv, sizes):
+        self.kv, self.sizes, self.cpu = kv, sizes, None   # sizes: tokens per reference
+
+    def load(self, device):
+        if self.kv is None:
+            self.kv = [(k.to(device), v.to(device)) for k, v in self.cpu]
+        return self.kv
+
+    def park(self):
+        if self.kv is None:
+            return
+        if self.cpu is None:
+            cpu = []
+            for i, (k, v) in enumerate(self.kv):   # block by block, freeing the GPU side as it goes
+                cpu.append((k.cpu(), v.cpu()))
+                self.kv[i] = k = v = None
+            self.cpu = cpu
+        self.kv = None
+
+
+def _concat_kv(records):
+    """[reference][block] (k, v) -> [block] (k, v). Frees the parts of each block once they are joined, so the
+    peak is one block above the total instead of twice the total."""
+    if len(records) == 1:
+        return records[0]
+    out = []
+    for i in range(len(records[0])):
+        out.append(tuple(torch.cat([r[i][j] for r in records], dim=1) for j in (0, 1)))
+        for r in records:
+            r[i] = None
+    return out
+
+
 def _digest(ref_latents, ref_cond, mode):
     h = hashlib.sha1(mode.encode())
     for t in [*ref_latents, ref_cond[0]]:
@@ -351,8 +390,18 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
         dm = executor.class_obj
         options = kwargs.get("transformer_options", {})
         key = (digest, _model_token(dm), _state["patches_uuid"], tuple(x.shape[-2:]), x.dtype, x.device)
-        if key not in _cache:
-            _cache.clear()
+        refs = _cache.get(key)
+        if refs is None or next(reversed(_cache)) != key:
+            # another target size of the same references (SPEED's low-resolution stage, a hires pass) is kept on
+            # the CPU; a set of other references, weights or model is not read again and is dropped
+            for other in list(_cache):
+                if other[:3] != key[:3]:
+                    del _cache[other]
+                else:
+                    _cache[other].park()
+        if refs is None:
+            while len(_cache) > 1:
+                del _cache[next(iter(_cache))]
             cross, meta = ref_cond
             ids, weights = meta.get("t5xxl_ids"), meta.get("t5xxl_weights")
             ctx = dm.preprocess_text_embeds(cross.to(x.device, x.dtype),
@@ -361,12 +410,12 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
             records = [_encode_reference(ad, dm, ref_loras[mode], lat.to(x.device, x.dtype), ctx, tuple(x.shape[-2:]), mode)
                        for lat, mode in zip(ref_latents, modes)]
             sizes = [r[0][0].shape[1] for r in records]
-            if len(records) > 1:
-                records = [[(torch.cat([r[i][0] for r in records], dim=1), torch.cat([r[i][1] for r in records], dim=1))
-                            for i in range(len(records[0]))]]
-            _cache[key] = (records[0], sizes)
+            refs = _cache[key] = _RefSet(_concat_kv(records), sizes)
+            del records
             logger.info("KludgeAnimaSnapRef: encoded %d reference(s), %d tokens", len(sizes), sum(sizes))
-        kv, sizes = _cache[key]
+        elif next(reversed(_cache)) != key:
+            _cache[key] = _cache.pop(key)   # most recently used last
+        kv, sizes = refs.load(x.device), refs.sizes
 
         flags = options.get("cond_or_uncond") or [0]
         positive = [f == 0 for f in flags]
@@ -401,6 +450,14 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
                 attn._ksr_state = None
                 attn._ksr_k = attn._ksr_v = attn._ksr_bias = None
     return wrapper
+
+
+def _outer_sample_wrapper(executor, *args, **kwargs):
+    try:
+        return executor(*args, **kwargs)
+    finally:   # end of a sampling run, also after an error or an interrupt
+        for refs in _cache.values():
+            refs.park()
 
 
 def _on_detach(patcher, unpatch_all=True):
@@ -509,6 +566,7 @@ class KludgeAnimaSnapRef:
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, KEY, _apply_model_wrapper)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY,
                                _make_wrapper(ad, ref_loras, list(latents), cond, modes, biases, ref_in_uncond, uncond_bias))
+        m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, KEY, _outer_sample_wrapper)
         m.add_callback_with_key(comfy.patcher_extension.CallbacksMP.ON_DETACH, KEY, _on_detach)
         logger.info("KludgeAnimaSnapRef: %s, reference %s, mode %s, strength %g, fidelity %g%s", adapter,
                     ", ".join(f"{w}x{h} w{wt:g}" for (w, h), (_, wt, _) in zip(sizes, refs)), "+".join(modes), strength, fidelity,

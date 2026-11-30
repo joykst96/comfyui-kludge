@@ -6,7 +6,7 @@ Tested with ComfyUI 0.43.0, comfy-kitchen 0.2.40, torch 2.14.1+cu130 (2026-10-29
 Spectrum on MOSS-Image and on MiniMax H3: ComfyUI 0.45.0, comfy-kitchen 0.2.41 (2026-11-18).
 Guider Track Model: ComfyUI 0.45.0, comfy-aimdo 0.6.0 (2026-11-18).
 SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20);
-style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24).
+style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24); reference cache as in node 68f635b (2026-12-01).
 NegPip: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 (2026-11-29).
 Recheck after updating any of these. The quickest check for each node is listed with it.
 
@@ -261,6 +261,10 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - `CallbacksMP.ON_DETACH` called as `(patcher, unpatch_all)`: `unpatch_all=False` on every sampling
     run (the model is handed to another clone), `True` on a real unload. The reference cache is dropped
     only on `True`.
+  - `WrappersMP.OUTER_SAMPLE` around every sampling run, also when it ends with an error or an interrupt:
+    its `finally` moves the cached keys/values to the CPU. The CPU copy is made once; later runs only
+    upload it and drop the GPU side. At most two entries (SPEED's low-resolution stage and the full size,
+    or the two sizes of a hires pass) of one reference set, only the one being read on the GPU.
   - `comfy.weight_adapter.lora.LoRAAdapter(loaded_keys, (up, down, alpha, None, None, None))` and
     `ModelPatcher.add_patches` returning the keys it took.
 - What breaks loudly: a changed signature or tensor layout (TypeError / shape error on the first step),
@@ -268,8 +272,9 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
 - What can break silently:
   - `cond_or_uncond` missing or renamed: every row is treated as positive, so the negative branch reads
     the reference too (weaker reference, like `ref_in_uncond`).
-  - `ON_DETACH` no longer firing with `True` on unload: the keys/values stay in VRAM (0.9 GB per 1 MP
-    reference). If it starts firing with `True` on every run: the reference is encoded again for every
+  - `OUTER_SAMPLE` no longer called: the keys/values stay in VRAM after sampling (0.9 GB per 1 MP
+    reference), during VAE decode and in workflows without the node. `ON_DETACH` no longer firing with
+    `True` on unload: the CPU copy (system RAM, same size) is kept. If it starts firing with `True` on every run: the reference is encoded again for every
     image (about 0.4 s and a higher step-1 memory peak); the log line
     `KludgeAnimaSnapRef: encoded N reference(s)` then appears once per image instead of once.
   - torch.compile no longer sharing one compiled block between blocks: correct but slow, with
@@ -306,6 +311,15 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     for the whole run and no `recompile_limit` line.
   - Unload: after `POST /free {"unload_models": true}` GPU memory must return to the idle level
     (1.3 GB here after a run with two references that had 7.0 GB in use).
+  - Reference cache (`memcache.py`, `memcache2.py`, 2026-12-01, against the code before it, 58b092b): 12
+    images without Block Compile are bit-identical (one, mixed, two with weight, stitch, fidelity, SPEED;
+    first image and cached reference); with Block Compile 14 of 14 (three pictures, SPEED) and 12 of 12
+    (six pictures, another set each time) are bit-identical when the servers run with
+    `TORCHINDUCTOR_FX_GRAPH_CACHE=0 TORCHINDUCTOR_AUTOGRAD_CACHE=0`. With torch's on-disk cache on, the
+    same comparison gave 15.5–24 dB, also between runs that differ only in that cache: do not judge
+    from it. After KSampler 2,177 MB is allocated for every number of pictures (before: 3,065 with one,
+    4,839 with three, 7,501 with six). SPEED: 2 `encoded` lines per session instead of 2 per image.
+    Cost: uploading the copy, 0 to +0.03 s with one picture, +0.3 s with three, +0.6 s with six.
   - 2.9B: SnapRef followed by 2.9B LoRA Remap must be bit-identical to SnapRef alone.
   - Transitions with Block Compile (`transitions.py`): one server runs no reference → reference → no
     reference → strength → other seed → fidelity → two references → another picture → style → 2.9B

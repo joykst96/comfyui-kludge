@@ -82,9 +82,10 @@ strength (three at weight 0.35 look like one at weight 1); beyond one or two the
 of the style pictures start to show.
 `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit; `image_2` … `image_6`
 add views of the same character (a full-body view fixes the lower body), with `weight_1..6` for how much
-each counts and `mode_2..6` for mixed modes. Keeps the reference in VRAM until the model is unloaded:
-about 0.9 GB per 1 MP picture, so from five pictures on lower `ref_megapixels` (six pictures at 1 MP
-filled a 16 GB card and ran at 27–224 s per image; at 0.5 MP 8.0 s).
+each counts and `mode_2..6` for mixed modes. The encoded reference takes about 0.9 GB per 1 MP
+picture: in VRAM while sampling, in system RAM between runs. From five pictures on lower
+`ref_megapixels` (six pictures at 1 MP still fill a 16 GB card: 10.7 s per image with the same pictures,
+17 s when they change for every image; at 0.5 MP 8.0 s).
 The first time the node runs in a session it drops torch's compiled code once, so blocks compiled
 before it are compiled again (otherwise they would ignore the reference).
 Works on Anima 2.9B (blocks are mapped) and with other LoRAs, 2.9B LoRA Remap and Spectrum. Not
