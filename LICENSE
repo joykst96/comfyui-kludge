@@ -22,6 +22,13 @@ SOFTWARE.
 
 ---
 
+The license above does not cover the parts of snapref.py that are derived from
+the ComfyUI node of SnapRef (https://github.com/ArcAnima/SnapRef). They are
+under the Apache License, Version 2.0; its full text is in LICENSE-snapref, and
+the header of snapref.py says what was taken and what was changed.
+
+---
+
 block_compile.py contains code derived from AnimaBlockCompile in
 comfyui-anima-blockcompile, Copyright (c) 2026 Seunghyun Ji, used under the
 MIT License. Its full license text is in LICENSE-anima-blockcompile.

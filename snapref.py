@@ -5,12 +5,14 @@ reference picture runs once through the model with its own LoRA and every block'
 and values are cached; target forwards then read those keys/values in self-attention, with the target
 LoRA on.
 
+THIS FILE IS A MODIFIED DERIVATIVE, not the original SnapRef node. Modified by joykst96, 2026.
 Parts of this file follow SnapRef's ComfyUI node (comfyui_nodes/snapref/__init__.py in
 https://github.com/ArcAnima/SnapRef, Apache License 2.0, see LICENSE-snapref): the weight file
 loading and FP8 restore (_Adapter), the 2.9B block table, the RoPE positions and the forward of the
 reference stream (_rope, _encode_reference), the reference image sizing and stitching (_encode_image,
-_stitch), the cache key (_ref_digest), parking the cache on the CPU between runs and joining several
-references block by block (_RefSet, _concat_kv), the branch LoRA format (v2s) and the meaning of mode /
+_stitch), the cache key (_ref_digest; here _digest, and _model_token), parking the cache on the CPU between runs and joining several
+references block by block (_RefSet, _concat_kv), the wrapper's structure (_make_wrapper,
+_outer_sample_wrapper), the weight file list (_adapter_files), the node inputs, the branch LoRA format (v2s) and the meaning of mode /
 strength / weights / fidelity.
 Changed here: how the model is patched and how the target forward runs.
 
@@ -29,7 +31,13 @@ Changed here: how the model is patched and how the target forward runs.
   6. Mode-gated branch LoRAs (v2s: mode style) are read as SnapRef reads them, but only branches of the
      reference stream are supported: they are added to the hooks of the reference pass, so the target
      forward does not change. A target-stream branch would need per-row hooks and raises an error.
-Not ported: ref_guidance, use_batch, the picture picker node.
+Not ported: ref_guidance (with its APG correction, which SnapRef credits to ElectronGirl's
+ComfyUI-Anima-Ref-Adapter, Apache-2.0), use_batch, the picture picker node.
+
+The SnapRef parts stay under the Apache License 2.0; the changes are by joykst96. The SnapRef
+repository has no NOTICE file and no copyright line in the node's source, so there is none to repeat.
+The adapter weights are not covered by the code license: they are a derivative of the CircleStone
+Model, under the CircleStone Labs Non-Commercial License, and are not part of this repository.
 """
 
 import hashlib

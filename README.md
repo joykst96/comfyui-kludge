@@ -125,7 +125,8 @@ Update risks and checks for each node: [MAINTENANCE.md](MAINTENANCE.md).
 
 ## License
 
-MIT, Copyright (c) 2026 joykst96 (see LICENSE). Code only; no model weights are included.
+MIT, Copyright (c) 2026 joykst96 (see LICENSE), except the parts of `snapref.py` derived from SnapRef,
+which are under the Apache License 2.0 (see LICENSE-snapref). Code only; no model weights are included.
 Parts follow other projects' code, whose licenses and notices are kept:
 
 - `block_compile.py`: AnimaBlockCompile from anima_lora by Seunghyun Ji (MIT, LICENSE-anima-lora).
@@ -135,7 +136,8 @@ Parts follow other projects' code, whose licenses and notices are kept:
   taken from any NegPip implementation.
 - `snapref.py`: the weight file loading, reference encoding and reference image handling follow the
   ComfyUI node of SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref). The file's header lists
-  what was taken and what was changed.
+  what was taken and what was changed. The SnapRef adapter weights are licensed separately: they are a
+  derivative of the CircleStone Model, under the CircleStone Labs Non-Commercial License.
 
 ## Thanks
 
