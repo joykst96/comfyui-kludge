@@ -7,8 +7,10 @@ Skinning, OpenPose decoding, 2D->3D lifting, rasterizing and shading are written
 here from scratch (MIT).
 """
 import colorsys
+import copy
 import gzip
 import json
+import logging
 import math
 from functools import lru_cache
 from pathlib import Path
@@ -65,6 +67,7 @@ class Rig:
         k = len(d["indices"]) // len(self.verts)
         self.skin_idx = np.array(d["indices"], dtype=np.int64).reshape(-1, k)
         self.skin_w = np.array(d["weights"], dtype=np.float64).reshape(-1, k)
+        self.shape = d.get("shape")   # identity coefficients of this mesh (MHR.identity45.v1), None if absent
         self.landmarks = {}
         for name, lm in (d.get("openpose", {}).get("landmarks", {}) or {}).items():
             vi = np.array([v[0] for v in lm["vertices"]]); vw = np.array([v[1] for v in lm["vertices"]])
@@ -106,9 +109,163 @@ class Rig:
         return out
 
 
+    def variant(self, verts, local_t):
+        """Same rig with another rest surface and bone offsets (rotations, skinning and topology shared)."""
+        r = copy.copy(self)
+        r.verts = verts
+        r.local_t = local_t
+        r.bind = r.globals_(np.tile(np.eye(3), (len(r.names), 1, 1)))
+        r.bind_inv = np.linalg.inv(r.bind)
+        return r
+
+
 @lru_cache(maxsize=2)
 def get_rig(path=None):
     return Rig(path)
+
+
+# ---------------------------------------------------------------------------
+# Body types
+#
+# A body is the MHR mesh with its 20 body identity coefficients replaced (MHR's own shape space, read from
+# mhr_identity45.bin.gz next to the mesh) and, where the proportions differ, bone groups scaled. Identity
+# coefficients never change bone lengths, so the male and child skeletons come from the bone scaling.
+# Coefficients: c0 weight, c1 female (+) / male (-), c2 muscle; the rest are small corrections fitted to
+# measured targets (waist, belly and chest depth, hips). Bone scales of "male" and "child" are fitted so the
+# Pose Editor presets of the same name (pose_editor.BODIES) lift to a straight body.
+# Bone scales: (length, thickness) along each limb; torso = (width, height, depth); head, hand, foot uniform.
+
+BODY_TYPES = {
+    "female": dict(  # slim: flat belly, narrow waist and shoulders
+        coef=[-2.113, 1.071, 0.225, -2.005, -2.271, 1.141, 0.852, -0.198, -0.848, 0.721,
+              0.067, 1.115, 0.714, -0.001, 0.685, 0.098, 0.07, 0.777, 0.017, 0.033],
+        bones=dict(clav=(0.88, 0.95))),
+    "female_mhr": dict(coef=None, bones=None),  # the mesh file as shipped (default before body_type existed)
+    "male": dict(
+        coef=[-1.4, -1.6, 0.155, -0.087, 0.045, -0.055, -0.099, 0.046, 0.112, 0.179,
+              0.017, 0.25, -0.125, -0.059, -0.054, -0.012, -0.066, -0.041, -0.047, 0.01],
+        bones=dict(head=0.898, neck=(0.915, 0.915), torso=(0.939, 0.974, 0.967), clav=(1.242, 1.0),
+                   uparm=(1.011, 1.0), lowarm=(0.975, 0.975), hand=1.024, upleg=(0.982, 0.982),
+                   lowleg=(0.98, 0.98), foot=1.0)),
+    "child": dict(  # about 5 heads tall
+        coef=[-1.0, -0.2, -0.009, -0.131, 0.023, -0.054, -0.04, 0.029, 0.041, 0.113,
+              0.028, 0.199, -0.087, 0.032, -0.048, -0.055, -0.046, -0.047, -0.046, -0.027],
+        bones=dict(head=0.931, neck=(0.448, 0.502), torso=(0.576, 0.575, 0.593), clav=(0.471, 0.528),
+                   uparm=(0.544, 0.609), lowarm=(0.479, 0.536), hand=0.503, upleg=(0.55, 0.616),
+                   lowleg=(0.571, 0.64), foot=0.56)),
+}
+DEFAULT_BODY = "female"
+BASIS_FILE = "mhr_identity45.bin.gz"
+_N_BODY_COEF = 20   # identity components 0-19 shape the body; 20-39 the head, 40-44 the hands (left unchanged)
+
+# limb bone -> the child bone that gives its direction
+_LIMB_END = {"l_upleg": "l_lowleg", "l_lowleg": "l_foot", "r_upleg": "r_lowleg", "r_lowleg": "r_foot",
+             "l_clavicle": "l_uparm", "l_uparm": "l_lowarm", "l_lowarm": "l_wrist_twist",
+             "r_clavicle": "r_uparm", "r_uparm": "r_lowarm", "r_lowarm": "r_wrist_twist", "c_neck": "c_head"}
+
+
+def _bone_groups(rig):
+    """bone index -> (scale group, limb bone whose direction it scales along or None)."""
+    out = {}
+    for i, n in enumerate(rig.names):
+        p = rig.parents[i]
+        pg = out[p] if p >= 0 else ("none", None)
+        s = n[2:] if n[:2] in ("l_", "r_", "c_") else n
+        if p < 0:
+            g = ("none", None)
+        elif n == "root" or n.startswith("c_spine"):
+            g = ("torso", None)
+        elif n == "c_neck" or n.startswith("c_neck_twist"):
+            g = ("neck", "c_neck")
+        elif n == "c_head" or pg[0] == "head":
+            g = ("head", None)
+        elif s.startswith(("clavicle", "uparm", "lowarm", "upleg", "lowleg")):
+            key = s.split("_")[0]
+            g = ("clav" if key == "clavicle" else key, n[:2] + key)
+        elif s.startswith("wrist") or pg[0] == "hand":
+            g = ("hand", None)
+        elif s == "foot" or pg[0] == "foot":
+            g = ("foot", None)
+        else:
+            g = pg
+        out[i] = g
+    return out
+
+
+def _scale_bones(rig, verts, spec):
+    """Scale bone groups of the rest (bind) body. Each bone maps its region by a linear scale about its head,
+    the heads move with their parents' scales. Returns (verts, local_t)."""
+    groups = _bone_groups(rig)
+    head = rig.bind[:, :3, 3]
+    n = len(rig.names)
+    M = np.tile(np.eye(3), (n, 1, 1))
+    for i in range(n):
+        g, limb = groups[i]
+        if g == "none" or g not in spec:
+            continue
+        val = spec[g]
+        if g == "torso":
+            M[i] = np.diag(val)
+        elif limb is not None:
+            length, thick = val
+            u = head[rig.idx[_LIMB_END[limb]]] - head[rig.idx[limb]]
+            u /= np.linalg.norm(u)
+            M[i] = thick * np.eye(3) + (length - thick) * np.outer(u, u)
+        else:
+            M[i] = np.eye(3) * val
+    new_head = head.copy()
+    for i in range(n):
+        p = rig.parents[i]
+        if p >= 0:
+            new_head[i] = new_head[p] + M[p] @ (head[i] - head[p])
+    out = np.zeros_like(verts)
+    for k in range(rig.skin_idx.shape[1]):
+        b, w = rig.skin_idx[:, k], rig.skin_w[:, k]
+        out += w[:, None] * (new_head[b] + np.einsum("vij,vj->vi", M[b], verts - head[b]))
+    local_t = rig.local_t.copy()
+    for i in range(n):
+        p = rig.parents[i]
+        if p >= 0:
+            local_t[i] = rig.bind[p, :3, :3].T @ (new_head[i] - new_head[p]) / rig.local_s[p]
+    return out, local_t
+
+
+@lru_cache(maxsize=1)
+def _identity_basis(path):
+    with gzip.open(path, "rb") as f:
+        return np.frombuffer(f.read(), dtype="<f4").astype(np.float64)
+
+
+@lru_cache(maxsize=8)
+def get_body(body_type=DEFAULT_BODY):
+    """Rig for a body type (see BODY_TYPES)."""
+    if body_type not in BODY_TYPES:
+        raise ValueError(f"Unknown body type {body_type!r}. Choose one of: {', '.join(BODY_TYPES)}")
+    base = get_rig()
+    spec = BODY_TYPES[body_type]
+    if spec["coef"] is None and spec["bones"] is None:
+        return base
+    verts, local_t = base.verts, base.local_t
+    basis_path = base.path.parent / BASIS_FILE
+    if spec["coef"] is not None and not (basis_path.is_file() and (base.shape or {}).get("coefficients")):
+        logging.warning("[kludge] OpenPose to 3D Body: body type %r keeps the mesh's own shape (needs %s and a mesh "
+                        "with shape coefficients, as in ComfyUI_toyxyz_test_nodes; found %s). Bone lengths still "
+                        "follow the type.", body_type, BASIS_FILE, base.path)
+    elif spec["coef"] is not None:
+        B = _identity_basis(str(basis_path)).reshape(-1, len(verts), 3)
+        delta = np.zeros(len(B))
+        delta[:_N_BODY_COEF] = np.asarray(spec["coef"], dtype=np.float64)
+        delta[:_N_BODY_COEF] -= np.asarray(base.shape["coefficients"][:_N_BODY_COEF], dtype=np.float64)
+        verts = verts + np.einsum("c,cvd->vd", delta, B)
+    if spec["bones"] is not None:
+        verts, local_t = _scale_bones(base, verts, spec["bones"])
+        # keep the soles on the same floor height
+        dy = verts[:, 1].min() - base.verts[:, 1].min()
+        verts = verts - np.array([0.0, dy, 0.0])
+        for i, p in enumerate(base.parents):
+            if p >= 0 and base.parents[p] < 0:
+                local_t[i] = local_t[i] - base.bind[p, :3, :3].T @ np.array([0.0, dy, 0.0])
+    return base.variant(verts, local_t)
 
 
 # ---------------------------------------------------------------------------
@@ -759,10 +916,12 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
 DEFAULT_COLORS = "#d6a85f,#4fd0e0,#d050d0,#70d060"
 
 
-def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, tolerance=0.8, device="cpu"):
-    """img: HxWx3 uint8 OpenPose picture. Returns (render HxWx3 float, mask HxW float, info list)."""
+def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, tolerance=0.8, device="cpu",
+                     body=DEFAULT_BODY):
+    """img: HxWx3 uint8 OpenPose picture. body: a BODY_TYPES key. Returns (render HxWx3 float, mask HxW float,
+    info list)."""
     H, W = img.shape[:2]
-    rig = get_rig()
+    rig = get_body(body)
     people, palette = decode_openpose(img)
     if not people:
         raise ValueError("No OpenPose keypoints found. Use a coloured OpenPose/DWPose/AlekPet picture on black.")
@@ -822,6 +981,12 @@ class KludgeOpenPoseTo3DBody:
                                                "tooltip": "Bones drawn at least this fraction of their expected length are "
                                                           "treated as flat (no depth). Lower it for hand-drawn poses with "
                                                           "odd proportions, raise it for poses detected from photos."}),
+            "body_type": (list(BODY_TYPES), {"default": DEFAULT_BODY,
+                                             "tooltip": "female: slim (flat belly, narrow waist and shoulders). "
+                                                        "female_mhr: the body before this option existed. male: broad "
+                                                        "shoulders. child: about 5 heads tall. The body's bone lengths "
+                                                        "are used to read depth, so pick the one the pose was drawn for "
+                                                        "(Pose Editor presets of the same name match)."}),
         }}
 
     RETURN_TYPES = ("IMAGE", "MASK")
@@ -833,11 +998,11 @@ class KludgeOpenPoseTo3DBody:
                    "complementary outline). Needs ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler "
                    "installed for the MHR mesh file.")
 
-    def run(self, openpose, body_colors, outline_px, fov, proportion_tolerance):
+    def run(self, openpose, body_colors, outline_px, fov, proportion_tolerance, body_type=DEFAULT_BODY):
         outs, masks = [], []
         for img in openpose:
             arr = (img[..., :3].clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
             out, mask, _ = openpose_to_body(arr, colors=body_colors, outline_px=outline_px, fov=fov,
-                                            tolerance=proportion_tolerance)
+                                            tolerance=proportion_tolerance, body=body_type)
             outs.append(out); masks.append(mask)
         return (torch.stack(outs), torch.stack(masks))

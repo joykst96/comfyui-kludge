@@ -131,7 +131,8 @@ inside the node. Drag a joint to move it, drag a bone (or Shift+drag) to move th
 joint to leave it out; buttons add, remove and scale people, undo and redo, and load a background picture to trace
 over (uploaded to `input/kludge_pose/`, shown only in the editor). New people and Reset use the chosen body preset:
 Female (the default; the proportions of the body OpenPose to 3D Body poses, so it lifts to a straight, front-facing
-body), Male (wider shoulders, longer arms) or Child (about five heads tall). `width` and `height` set the picture size; changing
+body), Male (wider shoulders, longer arms) or Child (about five heads tall); pick the same `body_type` in OpenPose
+to 3D Body. `width` and `height` set the picture size; changing
 them scales the pose to fit. The pose is kept as JSON in the node's `pose` value, so it is saved with the workflow,
 and the picture is drawn in Python from that JSON (controlnet_aux colors on black, unantialiased joints), so a
 prompt sent through the API gives the same picture. No libraries: plain canvas in the browser, numpy on the server.
@@ -144,7 +145,15 @@ palette, chosen automatically), each bone gets a depth from how much shorter it 
 posed to match and rendered from a camera that puts every joint back on its pixel. Several people get
 the colors in `body_colors`, one per person. `proportion_tolerance` (0.5–1.0) is how much shorter
 than the body a drawn bone may be before it is treated as pointing toward or away from the camera;
-lower keeps more of a badly proportioned drawing flat. Leaning toward the camera is the guess when the
+lower keeps more of a badly proportioned drawing flat. `body_type` picks the body: `female` (the default: slim,
+flat belly, narrow waist and shoulders), `female_mhr` (the mesh file as shipped, the default before this option
+existed; broader and rounder), `male` (broad shoulders) or `child` (about five heads tall). The shapes are MHR's
+own body-shape components and the male and child skeletons have their own bone lengths, which also set how depth
+is read: draw a child with the Child preset and pick `child`, or the pose comes out as a small, tilted adult. The
+Pose Editor presets of the same name lift to a straight body. On Anima 2B (LLLite strength 1, 2 seeds) the
+pictures follow the body: broader shoulders and thicker arms with `male`, a big head and short legs with `child`;
+clothed adult women change little between `female` and `female_mhr`. A child with straight arms overhead came out
+with hands behind the head on the child body (0 of 2, 2 of 2 on the adult body). Leaning toward the camera is the guess when the
 picture cannot tell (a 2D pose does not say which way a bone points in depth); hands and fingers stay
 at rest. Runs on the CPU, 1–2 s per picture. Needs the body mesh from ComfyUI_toyxyz_test_nodes or
 ComfyUI_RS_MultiCharacter_Sampler installed next to this pack (read at run time, not included here).
@@ -185,8 +194,8 @@ Parts follow other projects' code, whose licenses and notices are kept:
   taken from any NegPip implementation.
 - `pose_editor.py`, `web/pose_editor.js`: this pack's own code (MIT), written from scratch without reading other
   pose editors' code.
-- `pose3d.py`: this pack's own code (MIT). It contains no mesh data; the MHR body (Meta, Apache-2.0)
-  is read from the installed editor pack at run time.
+- `pose3d.py`: this pack's own code (MIT). It contains no mesh data; the MHR body and its body-shape components (Meta, Apache-2.0)
+  are read from the installed editor pack at run time.
 - `pose3d_editor.py`, `web/pose3d_editor.js`: this pack's own code (MIT), written from scratch. The idea of a browser
   3D pose editor comes from open-pose-editor (see Thanks); none of its code or models were used.
   `web/vendor/three/three.bundle.min.mjs` is three.js r187 with its OrbitControls and TransformControls (MIT,
