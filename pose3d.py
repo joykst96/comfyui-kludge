@@ -270,9 +270,21 @@ def get_body(body_type=DEFAULT_BODY):
 
 # ---------------------------------------------------------------------------
 # Rasterizer (torch, exact coverage test on pixel centres, inverse-depth buffer)
+#
+# Each pixel keeps max(key) over the faces covering it, key = quantized inverse depth << _FID_BITS | face id,
+# in one int64. One body is 36,874 faces plus about half as many outline (hull) faces, so the face id needs
+# far more than 17 bits once there are 3 people (17 bits wrapped ids into other bodies' faces: smeared
+# colors from the 3rd/4th person on). 23 bits hold ~8.4M faces (about 150 people); the depth keeps 40 bits:
+# steps of 2^-36 in 1/z (1e-9 m at 5 m), and depths down to 1/16 m before the clamp.
+_FID_BITS = 23
+_Z_SCALE = 2 ** 36
+_Z_MAX = 2 ** (63 - _FID_BITS) - 1
+
 
 def _rasterize(xy, z, faces, H, W, device):
-    """xy (V,2) pixel coords, z (V,) positive depth. Returns face id per pixel (-1 none) and inverse depth."""
+    """xy (V,2) pixel coords, z (V,) positive depth. Returns face id per pixel (-1 none)."""
+    if len(faces) >= 1 << _FID_BITS:
+        raise ValueError(f"too many faces to rasterize at once ({len(faces)}); at most {(1 << _FID_BITS) - 1}")
     tri = xy[faces]                                   # (F,3,2)
     tz = z[faces]
     x0 = tri[..., 0].min(1).values.floor().clamp(0, W - 1).long()
@@ -309,12 +321,12 @@ def _rasterize(xy, z, faces, H, W, device):
             m &= (w0 >= 0) & (w1 >= 0) & (w2 >= 0) & ok[:, None]
             iz = tz[chunk].double().reciprocal()
             invz = w0 * iz[:, None, 0] + w1 * iz[:, None, 1] + w2 * iz[:, None, 2]
-            key = (invz * 2 ** 40).long().clamp(0, 2 ** 46) * (1 << 17) + chunk[:, None]
+            key = (invz * _Z_SCALE).long().clamp(0, _Z_MAX) * (1 << _FID_BITS) + chunk[:, None]
             buf.scatter_reduce_(0, (py * W + px)[m], key[m], reduce="amax")
         if not bool((valid & (span > size)).any()):
             break
         size *= 2
-    fid = torch.where(buf >= 0, buf & ((1 << 17) - 1), buf)
+    fid = torch.where(buf >= 0, buf & ((1 << _FID_BITS) - 1), buf)
     return fid.view(H, W)
 
 

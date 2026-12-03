@@ -536,6 +536,14 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     people in one picture give two bodies in two colors.
   - `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the
     pose in 6 of 6 pictures, the OpenPose picture fed directly in 2 of 6. Look at the pictures.
+- The rasterizer packs quantized inverse depth and the face id into one int64 per pixel (`_FID_BITS`, `_Z_SCALE`).
+  Until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its outline hull is about 55k faces, so from
+  the 3rd person on ids wrapped into other bodies' faces: outlines vanished and the 4th/5th body was smeared with
+  other faces' colors. Now 23 id bits (about 150 people) and 40 depth bits (steps of 2^-36 in 1/z, depths down to
+  1/16 m); more faces than that raise an error. Check (`output/pose3d_fid_20261204`): `t_fid.py` renders 1–5
+  people side by side in one color and compares with each person rendered alone, 0 differing pixels for every N
+  (the 17-bit version: 0, 0, 17k, 53k, 98k); `t_same.py`: one or two people, all body types and close cameras
+  (0.6 m) are bit-identical to the 17-bit version.
 - Body types (`BODY_TYPES`, `get_body`) need two more things from the toyxyz pack: `mhr_identity45.bin.gz` next to the
   mesh (MHR's 45 identity components, float32 little-endian, component-major 45 × vertices × 3, metres) and the
   mesh's `shape.coefficients`. A body is the mesh minus its own coefficients times the components plus the type's
