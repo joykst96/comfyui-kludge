@@ -34,14 +34,15 @@ LIMBS = [(1, 2), (1, 5), (2, 3), (3, 4), (5, 6), (6, 7), (1, 8), (8, 9), (9, 10)
          (1, 0), (0, 14), (14, 16), (0, 15), (15, 17)]
 
 # Body presets for new people: x from the body's center line, y down from the top of the head, both in units
-# of the body's height (head top to sole). "female" is the MHR body that OpenPose to 3D Body poses, seen from the
-# front (bone lengths at their full 3D length, arms hanging instead of its A-pose), so it lifts to a straight,
-# unrotated body. "male": wider shoulders, longer arms, smaller head. "child": about 5 heads tall, short limbs.
+# of the body's height (head top to sole). "female" is OpenPose to 3D Body's default body (pose3d.get_body("female"),
+# the slim one) seen from the front (bone lengths at their full 3D length, arms hanging instead of its A-pose), so it
+# lifts to a straight, unrotated body. "male": wider shoulders, longer arms, smaller head. "child": about 5 heads
+# tall, short limbs; 3D Body's "male" and "child" bodies have their bones fitted to these two.
 # Keep in step with BODIES in web/pose_editor.js.
 BODIES = {
-    "female": [(0.0, 0.079), (0.0, 0.165), (-0.104, 0.178), (-0.15, 0.319), (-0.172, 0.474), (0.104, 0.178),
-               (0.15, 0.319), (0.172, 0.474), (-0.048, 0.475), (-0.077, 0.717), (-0.106, 0.958), (0.048, 0.475),
-               (0.077, 0.717), (0.106, 0.958), (-0.018, 0.059), (0.018, 0.059), (-0.044, 0.075), (0.044, 0.075)],
+    "female": [(0.0, 0.079), (0.0, 0.165), (-0.093, 0.179), (-0.139, 0.32), (-0.161, 0.475), (0.093, 0.179),
+               (0.139, 0.32), (0.161, 0.475), (-0.047, 0.475), (-0.077, 0.716), (-0.106, 0.958), (0.047, 0.475),
+               (0.077, 0.716), (0.106, 0.958), (-0.018, 0.06), (0.018, 0.06), (-0.045, 0.075), (0.045, 0.075)],
     "male": [(0.0, 0.079), (0.0, 0.159), (-0.125, 0.173), (-0.168, 0.322), (-0.187, 0.478), (0.125, 0.173),
              (0.168, 0.322), (0.187, 0.478), (-0.046, 0.471), (-0.075, 0.715), (-0.105, 0.958), (0.046, 0.471),
              (0.075, 0.715), (0.105, 0.958), (-0.017, 0.061), (0.017, 0.061), (-0.041, 0.075), (0.041, 0.075)],

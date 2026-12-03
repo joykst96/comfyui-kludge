@@ -130,8 +130,8 @@ with KSampler, whose model input is tracked directly.
 inside the node. Drag a joint to move it, drag a bone (or Shift+drag) to move the whole person, double-click a
 joint to leave it out; buttons add, remove and scale people, undo and redo, and load a background picture to trace
 over (uploaded to `input/kludge_pose/`, shown only in the editor). New people and Reset use the chosen body preset:
-Female (the default; the proportions of the body OpenPose to 3D Body poses, so it lifts to a straight, front-facing
-body), Male (wider shoulders, longer arms) or Child (about five heads tall); pick the same `body_type` in OpenPose
+Female (the default; the proportions of OpenPose to 3D Body's default `female` body, so it lifts to a straight,
+front-facing body), Male (wider shoulders, longer arms) or Child (about five heads tall); pick the same `body_type` in OpenPose
 to 3D Body. `width` and `height` set the picture size; changing
 them scales the pose to fit. The pose is kept as JSON in the node's `pose` value, so it is saved with the workflow,
 and the picture is drawn in Python from that JSON (controlnet_aux colors on black, unantialiased joints), so a
