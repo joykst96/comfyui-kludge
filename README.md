@@ -2,7 +2,8 @@
 
 Makeshift ComfyUI helper nodes, added as needs come up. Category `kludge`.
 Most are for Anima (2B / 2.9B): the nodes named Anima are Anima only. Spectrum also works on
-MOSS-Image and MiniMax H3, and Guider Track Model works with any model.
+MOSS-Image and MiniMax H3, and Guider Track Model works with any model. OpenPose to 3D Body makes
+control pictures for toyxyz's Anima 3D pose LLLite.
 
 This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
@@ -125,6 +126,22 @@ Put it between the guider node and SamplerCustomAdvanced's `guider` input. Outpu
 a row with decode: 1.30 / 2.94 / 3.73 s per step without it, 1.30 / 1.30 / 1.30 with it. Not needed
 with KSampler, whose model input is tracked directly.
 
+**OpenPose to 3D Body** (`KludgeOpenPoseTo3DBody`) — turns an OpenPose picture into a render of a posed
+3D body in the style toyxyz's `anima_3dpose_outline_7000` LLLite was trained on (shaded body on black,
+thick outline in the complementary color), so a 2D pose can drive that LLLite. The joints are read from
+the picture's colors (the standard controlnet_aux palette and AlekPet's PoseNode
+palette, chosen automatically), each bone gets a depth from how much shorter it is than the body's bone, and the body is
+posed to match and rendered from a camera that puts every joint back on its pixel. Several people get
+the colors in `body_colors`, one per person. `proportion_tolerance` (0.5–1.0) is how much shorter
+than the body a drawn bone may be before it is treated as pointing toward or away from the camera;
+lower keeps more of a badly proportioned drawing flat. Leaning toward the camera is the guess when the
+picture cannot tell (a 2D pose does not say which way a bone points in depth); hands and fingers stay
+at rest. Runs on the CPU, 1–2 s per picture. Needs the body mesh from ComfyUI_toyxyz_test_nodes or
+ComfyUI_RS_MultiCharacter_Sampler installed next to this pack (read at run time, not included here).
+On synthetic poses the bone directions came out 18° off on average (30° if the pose is left flat), and
+with the LLLite at strength 1 on Anima 2B, 6 of 6 pictures followed the pose against 2 of 6 with the
+OpenPose picture fed directly.
+
 Update risks and checks for each node: [MAINTENANCE.md](MAINTENANCE.md).
 
 ## License
@@ -138,6 +155,8 @@ Parts follow other projects' code, whose licenses and notices are kept:
   the spectral expansion in `speed.py` follows anima_lora's `spd_core` (LICENSE-anima-lora).
 - `negpip.py`: this pack's own code (MIT); only the idea comes from NegPiP (see Thanks), no code was
   taken from any NegPip implementation.
+- `pose3d.py`: this pack's own code (MIT). It contains no mesh data; the MHR body (Meta, Apache-2.0)
+  is read from the installed editor pack at run time.
 - `snapref.py`: the weight file loading, reference encoding and reference image handling follow the
   ComfyUI node of SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref). The file's header lists
   what was taken and what was changed. The SnapRef adapter weights are licensed separately: they are a
@@ -156,6 +175,10 @@ These projects were referenced while making this pack. Thank you to their author
   (`networks/spd_core.py`) and the method notes behind Spectrum and SPEED on Anima.
 - [SnapRef](https://github.com/ArcAnima/SnapRef) by ArcAnima: the reference adapter, its weights and
   the node that the SnapRef node here follows and was checked against, setting by setting.
+- [ComfyUI_toyxyz_test_nodes](https://github.com/toyxyz/ComfyUI_toyxyz_test_nodes) and
+  [Anima_ControlNet-LLLite](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite) by toyxyz: the 3D
+  pose LLLite and the look of its training renders, which OpenPose to 3D Body matches (colors, lights,
+  outline). No code was taken from the editor.
 - [NegPiP](https://github.com/hako-mikan/sd-webui-negpip) by hako-mikan: the idea behind the NegPip
   node (negative weights on the attention values only). Its code was not read or used.
 - [cd-tuner_negpip-ComfyUI](https://github.com/laksjdjf/cd-tuner_negpip-ComfyUI) by laksjdjf: the first

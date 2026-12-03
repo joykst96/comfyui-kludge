@@ -8,6 +8,8 @@ Guider Track Model: ComfyUI 0.45.0, comfy-aimdo 0.6.0 (2026-11-18).
 SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20);
 style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24); reference cache as in node 68f635b (2026-12-01).
 NegPip: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 (2026-11-29).
+OpenPose to 3D Body: ComfyUI 0.45.0, toyxyz test nodes and RS MultiCharacter Sampler as installed on 2026-12-04,
+LLLite anima_3dpose_outline_7000 (2026-12-04).
 Recheck after updating any of these. The quickest check for each node is listed with it.
 
 ## Block Compile — the stopgap one, steps off ComfyUI's direction
@@ -437,6 +439,38 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - bypass (Ctrl+B, frontend 1.58.5): KSampler gets model from Block Compile, positive and negative from their
     own encoders (checked with `app.graphToPrompt()`).
   - CFG 4.5 default setup with `negative_out` keep and zero_out: runs without errors.
+
+## OpenPose to 3D Body — another pack's mesh file, guessed depth
+
+- The MHR body is read at run time from `ComfyUI_toyxyz_test_nodes/web/vendor/pose3d/mhr_female.json.gz`, else
+  `ComfyUI_RS_MultiCharacter_Sampler/web/pose3d/mhr-body.json.gz` (`ASSET_CANDIDATES`, found by folder name next to
+  this pack). A pack installed under another folder name, or a moved/renamed file, gives "MHR body asset not found".
+  The reader (`Rig`) expects the keys `names`, `parents` (parents before children), `localTransforms`
+  (position, quaternion xyzw, scale), `vertices`, `faces`, `indices`/`weights` (4 influences per vertex) and
+  `openpose.landmarks` (nose/eye/ear vertex weights; that mapping is under the SAM License and stays in the asset). If
+  either pack changes the format, `Rig` breaks loudly (KeyError) or, worse, a changed bind pose gives a body that
+  looks wrong: check the rest render (`t1_rest.py`: skinning the rest pose must reproduce the stored vertices,
+  error ~3e-7).
+- The look follows toyxyz's three.js editor by its settings only (hemisphere light #c9dcff/#253044 ×1.7, key light
+  ×3.2 from (-2,4,3), GGX roughness .38, ACES, body #d6a85f, outline 4 px in the complementary color, FOV 36). That
+  pack is GPL-3.0: no code was taken from it, and none may be. If toyxyz retrains the LLLite on a new look, these
+  numbers in `render()` have to follow.
+- The OpenPose decode matches exact keypoint colors (tolerance 12) of two palettes: controlnet_aux's and
+  AlekPet's (keypoint i drawn in limb color i). Pictures resized with smoothing, JPEGs, or other editors' palettes
+  lose joints; a missing joint keeps the body's rest pose for that limb. Tolerance 24 picked up AlekPet's
+  overlapping lines near the neck.
+- Depth is a guess: each bone's depth comes from how much shorter it is drawn than the body's bone; the sign is
+  chosen by a forward-lean prior (torso) and by joint plausibility (limbs). Scale is the median of per-bone-type
+  ratios; `proportion_tolerance` floors each type's scale. A max-ratio scale made AlekPet's default skeleton
+  huge and leaning; keep the median.
+- Checks (scripts in the 2026-12-04 test folder, `output/pose3d_openpose_20261204`):
+  - `t3_lift.py`: 60 random synthetic poses → OpenPose picture → decode → lift → fit. Mean bone-direction error
+    18.0° at tolerance 0.8 (17.3° at 0.9, 18.5° at 0.7), 8% of bones off by more than 45°; left flat it is 29.7°
+    and 25%. A clearly higher number means the lift or fit broke.
+  - `t4_alekpet.py`, `t5_multi.py`: AlekPet's default skeleton gives a standing body over the drawing; two
+    people in one picture give two bodies in two colors.
+  - `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the
+    pose in 6 of 6 pictures, the OpenPose picture fed directly in 2 of 6. Look at the pictures.
 
 ## Releasing to the Comfy Registry
 
