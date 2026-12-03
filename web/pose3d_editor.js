@@ -29,6 +29,11 @@ const CONTROL_NAME = Object.fromEntries(CONTROLS);
 // forearm twist bones follow), the rest stays on *_wrist.
 const WRIST_TWIST = { l_wrist: "l_wrist_twist", r_wrist: "r_wrist_twist" };
 
+let bodiesPromise = null;
+// Body types offered by the server (pose3d.BODY_TYPES when it has them); the first is the default.
+const loadBodies = () => (bodiesPromise ??= api.fetchApi("/kludge/pose3d/bodies")
+  .then((r) => (r.ok ? r.json() : ["female"])).catch(() => ["female"]));
+
 let threePromise = null;
 const loadThree = () => (threePromise ??= import(THREE_URL));
 const meshCache = {};
@@ -59,7 +64,7 @@ const r5 = (v) => Math.round(v * 1e5) / 1e5;
 function defaultState(W = 832, H = 1216) {
   return {
     version: 1, width: W, height: H, camera: structuredClone(DEFAULT_CAMERA),
-    people: [{ body: "female", rotations: {}, root_t: [0, 0, 0] }],
+    people: [{ body: "", rotations: {}, root_t: [0, 0, 0] }],
   };
 }
 
@@ -234,8 +239,10 @@ class Pose3DEditor {
     btn("Reset pose", "Rest pose for the selected person", () => this.resetPose());
     btn("Mirror", "Mirror the selected person's pose left/right", () => this.mirror());
     btn("Reset view", "Default camera", () => this.resetView());
-    btn("+F", "Add a female body", () => this.addPerson("female"));
-    btn("+M", "Add a male body (the MHR male mesh; it differs from the female one by about 1 cm)", () => this.addPerson("male"));
+    this.bodySel = el("select", { title: "Body of the selected person, and of new people" }, { fontSize: "11px" });
+    this.bodySel.addEventListener("change", () => this.setBody(this.bodySel.value));
+    bar.append(this.bodySel);
+    btn("+ Person", "Add a person with the chosen body", () => this.addPerson(this.bodySel.value));
     btn("Delete", "Delete the selected person", () => this.deletePerson());
     bar.append(el("span", { textContent: "fov" }, { fontSize: "11px", opacity: "0.7", marginLeft: "4px" }));
     this.fov = el("input", { type: "number", min: "10", max: "90", step: "1", title: "Vertical field of view (degrees)" },
@@ -267,7 +274,10 @@ class Pose3DEditor {
   }
 
   async init() {
-    const T = (this.T = await loadThree());
+    const [T, bodies] = await Promise.all([loadThree(), loadBodies()]);
+    this.T = T;
+    this.bodies = bodies.length ? bodies : ["female"];
+    this.bodySel.replaceChildren(...this.bodies.map((b) => el("option", { value: b, textContent: b })));
     const canvas = el("canvas", {}, { position: "absolute", touchAction: "none", outline: "1px solid #555" });
     this.canvas = canvas;
     this.wrap.append(canvas);
@@ -393,7 +403,7 @@ class Pose3DEditor {
     const specs = this.state.people.length ? this.state.people : [];
     let meshes;
     try {
-      meshes = await Promise.all(specs.map((p) => loadMesh(p.body === "male" ? "male" : "female")));
+      meshes = await Promise.all(specs.map((p) => loadMesh(this.bodyOf(p))));
     } catch (err) {
       this.info.textContent = `Could not load the MHR body: ${err.message || err}`;
       return;
@@ -407,7 +417,7 @@ class Pose3DEditor {
     }
     const cols = this.colors();
     this.people = specs.map((p, i) => {
-      const person = new Person(T, meshes[i], p.body === "male" ? "male" : "female", cols[i % cols.length]);
+      const person = new Person(T, meshes[i], this.bodyOf(p), cols[i % cols.length]);
       person.setState(p);
       this.scene.add(person.group);
       person.handles.forEach((h) => this.scene.add(h));
@@ -510,6 +520,7 @@ class Pose3DEditor {
 
   select(person, bone) {
     this.selected = person ? { person, bone } : null;
+    if (person) this.bodySel.value = person.body;
     this.attach();
     this.updateInfo();
     this.requestDraw();
@@ -604,6 +615,22 @@ class Pose3DEditor {
       out[i] = (par >= 0 ? out[par].clone() : new this.T.Quaternion()).multiply(p.bindQ[i]);
     });
     return out;
+  }
+
+  // A body type the server knows (unknown or empty: the default, as pose3d_editor.rig_for does).
+  bodyOf(p) {
+    return this.bodies.includes(p.body) ? p.body : this.bodies[0];
+  }
+
+  async setBody(body) {
+    const p = this.selected?.person;
+    if (!p || p.body === body) return;
+    this.pushUndo();
+    const i = this.people.indexOf(p);
+    const st = this.syncState();
+    st.people[i].body = body;
+    await this.rebuild({ i, bone: this.selected.bone });
+    this.changed();
   }
 
   async addPerson(body) {

@@ -513,6 +513,49 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the
     pose in 6 of 6 pictures, the OpenPose picture fed directly in 2 of 6. Look at the pictures.
 
+## 3D Pose Editor — three.js in a custom widget, the same rig on both sides
+
+- Front end `web/pose3d_editor.js` uses the same public extension API as Pose Editor (`getCustomWidgets` for the
+  input type `KLUDGE_POSE3D`, `node.addDOMWidget`, `nodeCreated`, `api.fetchApi`). The value is the JSON described in
+  `pose3d_editor.py`'s docstring, saved as the fifth entry of `widgets_values`.
+- three.js comes from `web/vendor/three/three.bundle.min.mjs` (r187 + OrbitControls + TransformControls; how to
+  rebuild it is in that folder's README), imported only when a 3D Pose Editor node is made. Keep it `.mjs`: ComfyUI
+  imports every `.js` under the web folder at startup. After updating three, rerun the checks below
+  (TransformControls is no longer an Object3D since r169; the editor adds `getHelper()` to the scene).
+- The browser gets the body from `GET /kludge/pose3d/mesh?body=...` (gzip JSON built from the `Rig` object the
+  renderer uses: names, parents, local transforms, vertices, faces, skin indices/weights) and the list of bodies from
+  `GET /kludge/pose3d/bodies`. Bodies come from `pose3d.get_body` / `pose3d.BODY_TYPES` when they exist, else the
+  `mhr_female` / `mhr_male` files. An unknown body name falls back to the first type on both sides.
+- Pose equivalence: JS sets `bone.quaternion = bindQ * pose`, Python `Rig.globals_` uses `local_r @ pose_r`, both skin
+  with the 4 stored weights unnormalized. If `Rig` changes how it builds globals or skins (normalizes weights, applies
+  scale differently), rerun `check_js.py`.
+- Twist bones: the JS follows the MHR export's `proceduralRotations` (each twist bone turns about its local X by a
+  weight times its source bone's twist, `2·atan2(q_x, q_w)`), read by `procedural_rotations()` from the asset the rig
+  came from and dropped if that asset's bone names differ. The twist rotations are sent with the others; Python
+  applies whatever it gets and does not recompute them. At the end of a wrist drag the twist about the forearm
+  moves from `*_wrist` to `*_wrist_twist`, the bone the forearm twist bones follow.
+- Camera: `pos`, `target`, vertical `fov`, up +Y, as in `pose3d.render`. `DEFAULT_CAMERA` exists in both files.
+- Mirror assumes the rig is mirror-symmetric in X with `l_`/`r_` bone pairs (exact on MHR).
+- Not checked: the Vue node mode, touch input, many 3D Pose Editor nodes at once (one WebGL context each; browsers
+  allow about 16).
+- Check (server with only this pack; the mesh comes from the toyxyz folder on disk either way). Scripts and pictures
+  in `output/pose3d_editor_20261204`:
+  - Browser: clicking a joint shows the rings and dragging a ring turns the limb; dragging empty space orbits; the
+    wheel zooms the 3D view, not the graph. Pose, camera and bodies survive `serialize()` → `loadGraphData()`, and
+    `graphToPrompt()` sends the same JSON. No console errors.
+  - Run → Preview Image matches the editor view in pose and viewpoint (`editor_vs_output.png`), also with three
+    body types in one scene (`editor_vs_output_bodies.png`).
+  - `check_js.py`: 19 control bones turned at random plus a body offset; JS bone and vertex world positions equal
+    Python's to 1.2e-5 m. Fitting the same pose from its 18 keypoints (`keypoints` path) puts joints within 1.0 cm
+    on average (2.9 cm max) but loses hand, foot and twist orientation (mask IoU 0.63): it is only a fallback.
+  - `check_payload.py`: the mesh JSON reproduces each body's `Rig` (rotations 1.3e-7, vertices 6e-8).
+    Without `get_body` in `pose3d.py` the bodies are female/male and the render still works.
+  - Mirror: mirrored bone positions equal the reflected originals (0.0 mm). Undo restores the pose.
+  - `gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102), each pose through this node and
+    through its `openpose` output → OpenPose to 3D Body: `sheet_reach.jpg`, `sheet_behind.jpg`,
+    `sheet_leanback.jpg`, `sheet_stride34.jpg`. Look at the pictures.
+  Done 2026-12-04.
+
 ## Releasing to the Comfy Registry
 
 - Registry node id `kludge`, publisher `joykst96` (`pyproject.toml`). Neither can be changed after the

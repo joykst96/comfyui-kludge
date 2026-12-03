@@ -2,8 +2,8 @@
 
 Makeshift ComfyUI helper nodes, added as needs come up. Category `kludge`.
 Most are for Anima (2B / 2.9B): the nodes named Anima are Anima only. Spectrum also works on
-MOSS-Image and MiniMax H3, and Guider Track Model works with any model. Pose Editor and OpenPose to
-3D Body make control pictures for toyxyz's Anima 3D pose LLLite.
+MOSS-Image and MiniMax H3, and Guider Track Model works with any model. Pose Editor, OpenPose to
+3D Body and 3D Pose Editor make control pictures for toyxyz's Anima 3D pose LLLite.
 
 This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
@@ -152,6 +152,24 @@ On synthetic poses the bone directions came out 18° off on average (30° if the
 with the LLLite at strength 1 on Anima 2B, 6 of 6 pictures followed the pose against 2 of 6 with the
 OpenPose picture fed directly.
 
+**3D Pose Editor** (`KludgePose3DEditor`) — pose the 3D body itself, in the node, and render it for toyxyz's Anima
+3D pose LLLite. Nothing is guessed from a 2D picture: whether an arm points toward or away from the camera, a lean
+back and the camera angle are set by hand. The view shows the body the server renders (same rig, same mesh; the
+body types come from `pose3d.py`): click a joint (pelvis, spine, neck, head, collarbones, shoulders, elbows, wrists,
+hips, knees, ankles) and drag the rings to turn it, or switch to Move to shift the whole person; drag empty space to
+orbit, right-drag to pan, the wheel zooms. The body menu sets the selected person's body and the body of new people;
+buttons undo, reset the pose, mirror it left/right, reset the camera, add and delete people and open the editor large.
+The view keeps the `width` × `height` aspect and shows exactly the output frame; `fov` is the vertical field of
+view. Bone rotations, body offsets and the camera are kept as JSON in the node's `pose3d` value (saved with the
+workflow; an API prompt renders the same picture), and the server draws the `image` with the lights and outline of
+OpenPose to 3D Body, plus the body `mask` and an `openpose` picture of the projected joints. A person given in the
+JSON only as 3D joint positions (`keypoints`) is fitted to the body instead. Fingers stay at rest. Uses three.js
+in the browser (bundled in `web/vendor/three`) and needs the body mesh from ComfyUI_toyxyz_test_nodes or
+ComfyUI_RS_MultiCharacter_Sampler, like OpenPose to 3D Body. The control picture always shows the pose as set,
+but the LLLite follows depth only partly: on Anima 2B at strength 1 (2 seeds each) an arm pointing at the camera
+came out 1 of 2 (0 of 2 through OpenPose to 3D Body), hands behind the back 2 of 2 either way, a lean back 0 of 2
+either way.
+
 Update risks and checks for each node: [MAINTENANCE.md](MAINTENANCE.md).
 
 ## License
@@ -169,6 +187,10 @@ Parts follow other projects' code, whose licenses and notices are kept:
   pose editors' code.
 - `pose3d.py`: this pack's own code (MIT). It contains no mesh data; the MHR body (Meta, Apache-2.0)
   is read from the installed editor pack at run time.
+- `pose3d_editor.py`, `web/pose3d_editor.js`: this pack's own code (MIT), written from scratch. The idea of a browser
+  3D pose editor comes from open-pose-editor (see Thanks); none of its code or models were used.
+  `web/vendor/three/three.bundle.min.mjs` is three.js r187 with its OrbitControls and TransformControls (MIT,
+  `web/vendor/three/LICENSE`), bundled unchanged.
 - `snapref.py`: the weight file loading, reference encoding and reference image handling follow the
   ComfyUI node of SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref). The file's header lists
   what was taken and what was changed. The SnapRef adapter weights are licensed separately: they are a
@@ -191,6 +213,10 @@ These projects were referenced while making this pack. Thank you to their author
   [Anima_ControlNet-LLLite](https://huggingface.co/toyxyz/Anima_ControlNet-LLLite) by toyxyz: the 3D
   pose LLLite and the look of its training renders, which OpenPose to 3D Body matches (colors, lights,
   outline). No code was taken from the editor.
+- [open-pose-editor](https://github.com/ZhUyU1997/open-pose-editor) by ZhUyU1997: the browser 3D pose editor
+  for ControlNet that 3D Pose Editor takes its idea from (click a joint, turn it with rings, orbit the camera).
+  Its code and models were not used.
+- [three.js](https://threejs.org) by the three.js authors: the 3D view of 3D Pose Editor.
 - [NegPiP](https://github.com/hako-mikan/sd-webui-negpip) by hako-mikan: the idea behind the NegPip
   node (negative weights on the attention values only). Its code was not read or used.
 - [cd-tuner_negpip-ComfyUI](https://github.com/laksjdjf/cd-tuner_negpip-ComfyUI) by laksjdjf: the first

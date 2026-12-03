@@ -8,7 +8,7 @@ installed ComfyUI_toyxyz_test_nodes / ComfyUI_RS_MultiCharacter_Sampler (Meta, A
 The editor poses the same rig the renderer uses, so the picture is what the editor shows. The widget value is JSON:
   {"version": 1, "width": W, "height": H,
    "camera": {"pos": [x, y, z], "target": [x, y, z], "fov": degrees (vertical)},
-   "people": [{"body": "female" | "male",
+   "people": [{"body": one of body_types() (female / male, or pose3d.BODY_TYPES),
                "rotations": {bone: [qx, qy, qz, qw], ...},   # applied after the bone's bind-local rotation
                "root_t": [x, y, z],                           # world offset of the whole body
                "keypoints": {"neck": [x, y, z], ...}}]}       # optional; used only when rotations is missing
@@ -25,26 +25,97 @@ import torch
 from .pose3d import ASSET_CANDIDATES, DEFAULT_COLORS, KP, Poser, _quat, get_rig, hex_rgb, render
 from .pose_editor import draw_pose
 
-BODIES = ("female", "male")
 DEFAULT_CAMERA = {"pos": [0.0, 0.95, 3.4], "target": [0.0, 0.88, 0.0], "fov": 36.0}  # keep in step with the JS
 
 
-def body_path(body):
-    """MHR asset file for a body type (None: not installed). The female mesh is the one pose3d.py uses."""
+# ---------------------------------------------------------------------------
+# Bodies. When pose3d.py has body types (get_body / BODY_TYPES) they are used as they are; otherwise the
+# female/male MHR files. The editor receives the Rig itself (below), so what it shows is what render() draws.
+
+def body_types():
+    from . import pose3d
+    types = getattr(pose3d, "BODY_TYPES", None)
+    if types and hasattr(pose3d, "get_body"):
+        return tuple(types)
     base = next((p for p in ASSET_CANDIDATES if p.is_file()), None)
-    if base is not None and body == "male" and (base.parent / "mhr_male.json.gz").is_file():
-        return base.parent / "mhr_male.json.gz"
-    return base
+    return ("female", "male") if base is not None and (base.parent / "mhr_male.json.gz").is_file() else ("female",)
 
 
 def rig_for(body):
-    p = body_path(body)
+    from . import pose3d
+    types = body_types()
+    body = body if body in types else types[0]
+    if hasattr(pose3d, "get_body") and getattr(pose3d, "BODY_TYPES", None):
+        return pose3d.get_body(body)
+    if body == "male":
+        base = next(p for p in ASSET_CANDIDATES if p.is_file())
+        return get_rig(str(base.parent / "mhr_male.json.gz"))
     # get_rig() (no path) is the cache entry OpenPose to 3D Body uses; share it for the default mesh
-    return get_rig(str(p)) if p is not None and p.name == "mhr_male.json.gz" else get_rig()
+    return get_rig()
+
+
+def _mat_to_quat(m):
+    """Rotation matrix -> quaternion [x, y, z, w] (inverse of pose3d._quat)."""
+    t = np.trace(m)
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2
+        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s]
+    else:
+        i = int(np.argmax(np.diag(m)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        s = math.sqrt(1.0 + m[i, i] - m[j, j] - m[k, k]) * 2
+        q = [0.0, 0.0, 0.0, (m[k, j] - m[j, k]) / s]
+        q[i] = 0.25 * s
+        q[j] = (m[j, i] + m[i, j]) / s
+        q[k] = (m[k, i] + m[i, k]) / s
+    q = np.asarray(q)
+    return (q / np.linalg.norm(q)).tolist()
+
+
+_PROC = {}
+
+
+def procedural_rotations(rig):
+    """Twist-bone rules (proceduralRotations) of the MHR export the rig was read from, or the installed one."""
+    import gzip
+    path = getattr(rig, "path", None)
+    path = Path(path) if path else next((p for p in ASSET_CANDIDATES if p.is_file()), None)
+    if path not in _PROC:
+        try:
+            with gzip.open(path, "rt") as f:
+                d = json.load(f)
+            _PROC[path] = (d.get("names"), d.get("proceduralRotations") or [])
+        except Exception:
+            _PROC[path] = (None, [])
+    names, proc = _PROC[path]
+    if names != list(rig.names):  # a different skeleton: drop the rules rather than twist the wrong bones
+        return []
+    return proc
+
+
+_MESH_GZ = {}
+
+
+def mesh_payload(body):
+    """gzip JSON of the rig the renderer uses for this body (bind pose)."""
+    import gzip
+    rig = rig_for(body)
+    key = (body, id(rig))
+    if key not in _MESH_GZ:
+        d = {"body": body, "names": list(rig.names), "parents": [int(p) for p in rig.parents],
+             "localTransforms": [{"position": [float(v) for v in t], "quaternion": _mat_to_quat(r), "scale": float(s)}
+                                 for t, r, s in zip(rig.local_t, rig.local_r, rig.local_s)],
+             "vertices": np.asarray(rig.verts, dtype=np.float32).ravel().tolist(),
+             "faces": np.asarray(rig.faces).ravel().tolist(),
+             "indices": np.asarray(rig.skin_idx).ravel().tolist(),
+             "weights": np.asarray(rig.skin_w, dtype=np.float32).ravel().tolist(),
+             "proceduralRotations": procedural_rotations(rig)}
+        _MESH_GZ[key] = gzip.compress(json.dumps(d, separators=(",", ":")).encode(), 6)
+    return _MESH_GZ[key]
 
 
 def _register_routes():
-    """GET /kludge/pose3d/mesh?body=female|male: the MHR asset file as is (gzip JSON) for the editor."""
+    """GET /kludge/pose3d/bodies: body types. GET /kludge/pose3d/mesh?body=...: that body's rig as gzip JSON."""
     try:
         from aiohttp import web
         from server import PromptServer
@@ -53,16 +124,18 @@ def _register_routes():
     if getattr(PromptServer, "instance", None) is None:
         return
 
+    @PromptServer.instance.routes.get("/kludge/pose3d/bodies")
+    async def bodies(request):
+        return web.json_response(list(body_types()))
+
     @PromptServer.instance.routes.get("/kludge/pose3d/mesh")
     async def mesh(request):
-        body = request.query.get("body", "female")
-        p = body_path(body if body in BODIES else "female")
-        if p is None:
-            return web.Response(status=404, text="MHR body asset not found. Install ComfyUI_toyxyz_test_nodes or "
-                                                 "ComfyUI_RS_MultiCharacter_Sampler.")
-        # plain bytes; the editor gunzips them (a .gz FileResponse could be sent with Content-Encoding instead)
-        return web.Response(body=p.read_bytes(), content_type="application/octet-stream",
-                            headers={"Cache-Control": "no-cache"})
+        try:
+            data = mesh_payload(request.query.get("body", ""))
+        except FileNotFoundError as e:
+            return web.Response(status=404, text=str(e))
+        # plain bytes; the editor gunzips them
+        return web.Response(body=data, content_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
 
 
 _register_routes()
@@ -70,7 +143,7 @@ _register_routes()
 
 def default_state(W=512, H=768):
     return {"version": 1, "width": W, "height": H, "camera": dict(DEFAULT_CAMERA),
-            "people": [{"body": "female", "rotations": {}, "root_t": [0.0, 0.0, 0.0]}]}
+            "people": [{"body": body_types()[0], "rotations": {}, "root_t": [0.0, 0.0, 0.0]}]}
 
 
 def parse_state(text):
@@ -86,8 +159,7 @@ def parse_state(text):
 
 def pose_person(p):
     """One person dict -> (rig, globals g, skinned verts)."""
-    body = p.get("body", "female")
-    rig = rig_for(body if body in BODIES else "female")
+    rig = rig_for(p.get("body", ""))
     root_t = np.array(p.get("root_t") or [0.0, 0.0, 0.0], dtype=np.float64)
     rots = p.get("rotations")
     if rots is None and p.get("keypoints"):
