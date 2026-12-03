@@ -132,7 +132,10 @@ joint to leave it out; buttons add, remove and scale people, undo and redo, and 
 over (uploaded to `input/kludge_pose/`, shown only in the editor). New people and Reset use the chosen body preset:
 Female (the default; the proportions of OpenPose to 3D Body's default `female` body, so it lifts to a straight,
 front-facing body), Male (wider shoulders, longer arms) or Child (about five heads tall); pick the same `body_type` in OpenPose
-to 3D Body. `width` and `height` set the picture size; changing
+to 3D Body. + Person puts the new person in free space, apart from everyone already there (standing on the
+same floor if there is room, smaller if not); existing people never move. When even a small person does not
+fit, it goes where it overlaps least and the status line turns red: move, scale down or remove someone, since
+OpenPose to 3D Body mixes up the joints of people that overlap. `width` and `height` set the picture size; changing
 them scales the pose to fit. The pose is kept as JSON in the node's `pose` value, so it is saved with the workflow,
 and the picture is drawn in Python from that JSON (controlnet_aux colors on black, unantialiased joints), so a
 prompt sent through the API gives the same picture. No libraries: plain canvas in the browser, numpy on the server.

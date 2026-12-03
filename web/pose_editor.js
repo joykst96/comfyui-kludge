@@ -32,7 +32,6 @@ const DEFAULT_BODY = "female";
 const JOINT_NAMES = ["nose", "neck", "right shoulder", "right elbow", "right wrist", "left shoulder", "left elbow",
   "left wrist", "right hip", "right knee", "right ankle", "left hip", "left knee", "left ankle", "right eye",
   "left eye", "right ear", "left ear"];
-const NEW_PERSON_X = [0.5, 0.3, 0.7, 0.15, 0.85];
 const UNDO_LIMIT = 100;
 const r1 = (v) => Math.round(v * 10) / 10;
 const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
@@ -41,6 +40,82 @@ function templatePerson(W, H, body = DEFAULT_BODY, cx = W / 2) {
   const h = Math.min(0.85 * H, 2.2 * W);
   const top = (H - h) / 2;
   return (BODIES[body] ?? BODIES[DEFAULT_BODY]).map(([x, y]) => [r1(cx + x * h), r1(top + y * h), 1]);
+}
+
+// ---- placing a new person ------------------------------------------------------------------------------------------
+const PLACE_PAD = 6; // joint disc radius plus a pixel or two: keep every disc inside the canvas
+const PLACE_MIN_H = 160; // smallest body height (px) a new person is shrunk to; below it the face joints merge
+const PLACE_SHRINK = 0.9;
+
+// Bounding box [x0, y0, x1, y1] of a person's joints (hidden ones too), or null.
+function personBox(p) {
+  let b = null;
+  for (const q of p) {
+    if (!q) continue;
+    if (!b) b = [q[0], q[1], q[0], q[1]];
+    else b = [Math.min(b[0], q[0]), Math.min(b[1], q[1]), Math.max(b[2], q[0]), Math.max(b[3], q[1])];
+  }
+  return b;
+}
+
+// Distance between two boxes (0 when they touch or overlap) and their overlap area.
+function boxGap(a, b) {
+  const dx = Math.max(0, a[0] - b[2], b[0] - a[2]), dy = Math.max(0, a[1] - b[3], b[1] - a[3]);
+  return Math.hypot(dx, dy);
+}
+function boxOverlap(a, b) {
+  return Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+}
+
+// Where a new person goes: the full preset size if it fits, otherwise shrunk step by step (down to PLACE_MIN_H), into
+// free space that keeps a gap to every existing person's box; among the free spots the one farthest from the others,
+// standing on the default floor line if possible. Existing people are never moved. Returns
+// {person, overlaps}; overlaps is true when no free spot exists and the least overlapping one was taken.
+function placePerson(people, W, H, body = DEFAULT_BODY) {
+  const tpl = BODIES[body] ?? BODIES[DEFAULT_BODY];
+  const tb = personBox(tpl); // in units of the body height
+  const h0 = Math.min(0.85 * H, 2.2 * W);
+  const floor = (H + h0) / 2; // soles of a default person
+  const gap = Math.max(12, 0.03 * Math.min(W, H));
+  const others = people.map(personBox).filter(Boolean);
+  const make = (h, x0, y0) => { // template scaled to h with its box's top-left at (x0, y0)
+    const cx = x0 - tb[0] * h, top = y0 - tb[1] * h;
+    return tpl.map(([x, y]) => [r1(cx + x * h), r1(top + y * h), 1]);
+  };
+  const minH = Math.min(h0, Math.max(PLACE_MIN_H, 0.25 * h0));
+  let fallback = null;
+  for (let h = h0; ; h = Math.max(minH, h * PLACE_SHRINK)) {
+    const bw = (tb[2] - tb[0]) * h, bh = (tb[3] - tb[1]) * h;
+    const xMax = W - PLACE_PAD - bw, yMax = H - PLACE_PAD - bh;
+    if (xMax >= PLACE_PAD && yMax >= PLACE_PAD) {
+      const yFloor = Math.min(yMax, Math.max(PLACE_PAD, floor - h + tb[1] * h)); // soles on the floor line
+      const ys = [yFloor];
+      const ny = Math.max(1, Math.ceil((yMax - PLACE_PAD) / Math.max(4, bh / 8)));
+      for (let i = 0; i <= ny; i++) ys.push(PLACE_PAD + (yMax - PLACE_PAD) * i / ny);
+      const nx = Math.max(1, Math.ceil((xMax - PLACE_PAD) / Math.max(2, W / 256)));
+      let best = null;
+      for (const [yi, y0] of ys.entries()) {
+        for (let i = 0; i <= nx; i++) {
+          const x0 = PLACE_PAD + (xMax - PLACE_PAD) * i / nx;
+          const box = [x0, y0, x0 + bw, y0 + bh];
+          const clear = others.length ? Math.min(...others.map((o) => boxGap(box, o))) : Infinity;
+          if (clear >= gap) {
+            // prefer the floor line, then the most room around, then the canvas center
+            const score = [yi === 0 ? 1 : 0, Math.min(clear, W + H), -Math.abs(x0 + bw / 2 - W / 2) - Math.abs(y0 + bh / 2 - H / 2)];
+            if (!best || score[0] > best.score[0] || (score[0] === best.score[0] && (score[1] > best.score[1]
+              || (score[1] === best.score[1] && score[2] > best.score[2])))) best = { score, x0, y0 };
+          } else if (h === minH) {
+            const ov = others.reduce((s, o) => s + boxOverlap(box, [o[0] - gap, o[1] - gap, o[2] + gap, o[3] + gap]), 0);
+            if (!fallback || ov < fallback.ov) fallback = { ov, x0, y0 };
+          }
+        }
+        if (best && yi === 0) break; // a free spot on the floor line beats any other height
+      }
+      if (best) return { person: make(h, best.x0, best.y0), overlaps: false };
+      if (h === minH && fallback) return { person: make(h, fallback.x0, fallback.y0), overlaps: true };
+    }
+    if (h === minH) return { person: templatePerson(W, H, body), overlaps: true }; // canvas smaller than one person
+  }
 }
 
 function defaultPose(W = 512, H = 768) {
@@ -73,6 +148,7 @@ class PoseEditor {
     this.hover = null; // [person, joint]
     this.bgImage = null;
     this.bgKey = "";
+    this.notice = ""; // a warning shown in the status line until the next edit
     this.view = { scale: 1, offX: 0, offY: 0 };
     this.build();
   }
@@ -212,12 +288,14 @@ class PoseEditor {
   }
 
   pushUndo() {
+    this.notice = "";
     this.undoStack.push(this.snapshot());
     if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
     this.redoStack = [];
   }
 
   restore(snap) {
+    this.notice = "";
     const s = JSON.parse(snap);
     Object.assign(this.state, s);
     // put the widgets back too, so syncSize does not refit the restored pose
@@ -255,8 +333,11 @@ class PoseEditor {
     this.pushUndo();
     const { width: W, height: H } = this.state;
     const n = this.state.people.length;
-    this.state.people.push(templatePerson(W, H, this.state.body, NEW_PERSON_X[n % NEW_PERSON_X.length] * W));
+    const { person, overlaps } = placePerson(this.state.people, W, H, this.state.body);
+    this.state.people.push(person);
     this.selected = n;
+    this.notice = overlaps ? "No free space: the new person overlaps others (OpenPose to 3D Body would mix their joints). "
+      + "Move, scale down or remove someone." : "";
     this.changed();
   }
 
@@ -449,6 +530,7 @@ class PoseEditor {
     try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     this.canvas.style.cursor = "default";
     if (d.moved) {
+      this.notice = "";
       this.undoStack.push(d.before);
       if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
       this.redoStack = [];
@@ -561,7 +643,11 @@ class PoseEditor {
     this.sizeBtn.style.display = this.clearBgBtn.style.display = this.opacity.style.display = hasBg ? "" : "none";
     this.opacity.value = String(this.state.background_opacity ?? 0.5);
     this.bodySelect.value = this.state.body ?? DEFAULT_BODY;
-    if (!this.info.textContent.startsWith("Background") || !hasBg) {
+    this.info.style.color = this.notice ? "var(--error-text, #f88)" : "var(--input-text, #ddd)";
+    if (this.notice) {
+      this.info.textContent = this.notice;
+      this.info.title = this.notice;
+    } else if (!this.info.textContent.startsWith("Background") || !hasBg) {
       const hv = this.hover ? `${JOINT_NAMES[this.hover[1]]} (person ${this.hover[0] + 1}) · ` : "";
       this.info.textContent = `${hv}${W}×${H}, ${this.state.people.length} people · drag a joint · drag a bone `
         + "(or Shift+drag) moves a person · double-click hides a joint";

@@ -461,6 +461,15 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   first version, 11% longer from neck to shoulder, put the fitted shoulders 8 px inside them at 512x768). "male" and "child" are hand-set proportions; OpenPose to 3D Body's `male` and `child` body types have their
   bone lengths fitted to them (see that section), so pick the same `body_type` there. Without it a child preset
   gives a small adult and a male preset a hip turned 15°.
+- + Person (`placePerson` in `web/pose_editor.js`) looks for a spot whose bounding box keeps a gap of
+  max(12 px, 3% of the shorter side) to every existing person and 6 px to the canvas edge. It tries the full preset
+  size first, then 0.9x steps down to max(160 px, a quarter of the full size); at each size it prefers the floor
+  line of a Reset person, then the most clearance, then the canvas center (x steps of W/256). If nothing fits at
+  the smallest size it takes the least overlapping spot and returns `overlaps: true`, and the editor shows a red
+  notice until the next edit. It never changes existing people, and saved poses are not re-placed. The gap matters
+  because `pose3d.decode_openpose` attaches each joint to the nearest parent joint: people whose boxes touch get
+  each other's joints. A wide first person leaves too little room on a square canvas (1024x1024, three women:
+  the fourth gets the notice even at 195 px), which is the intended answer, not a bug.
 - The picture: limbs as filled ellipses in 0.6 x the limb color, joints as radius-4 discs in the exact keypoint color
   on top, nothing antialiased, pixel centers at +0.5. `pose3d.decode_openpose` relies on the exact disc colors; if the
   drawing changes (antialiasing, blending the discs), run the decode check.
@@ -478,6 +487,13 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - `t_fit.py` (512x768): each preset on its own body type decodes to 18 of 18 joints and lifts with limb depth
     under 1 cm; the fitted body's shoulders land within 1.4 px of the drawn points, hips within 0.2 px, wrists and
     ankles within 3 px. The female preset on `female_mhr` is 5 px off at the shoulders. `fit_v2.png`.
+  - `place_harness.mjs` runs the editor's own `placePerson` (imports and registration stripped, `node:vm`) adding up
+    to 4 people (three women, or male, child, female) on 512x512, 512x768, 1024x1024, 1280x512 and 1536x640, plus a
+    crowded 512x512; it fails if an existing person changes. `t_place.py placed.json` checks each of the 41 steps:
+    without the notice, boxes at least 17 px apart, all inside the canvas, every person decoded with its own 18
+    joints within 3 px, one 3D body per person. 0 failures; the notice came up on 4 steps (512x512 4th person both
+    orders, 1024x1024 4th woman, the crowded case). In the browser (512x512, 1280x512) + Person placed people the
+    same way, the red notice showed on the 4th at 512x512 and Undo cleared it.
   - Saved poses do not move when a preset changes: presets only fill a new node, an empty value, + Person and Reset.
     Three poses saved with the first female preset draw the same picture, pixel for pixel, before and after.
   - In the browser: a new node's `pose` value equals the Python default; dragging a joint, dragging a bone (moves the
