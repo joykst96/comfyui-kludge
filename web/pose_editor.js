@@ -1,0 +1,592 @@
+// Pose Editor (kludge): edit a COCO-18 OpenPose skeleton inside the node.
+// This pack's own code (MIT), written from scratch with the ComfyUI frontend's public extension API
+// (app.registerExtension, getCustomWidgets, node.addDOMWidget, api.fetchApi) and the canvas 2D API.
+// The widget's value is the pose JSON that pose_editor.py draws; this file only edits and previews it.
+
+import { app } from "../../scripts/app.js";
+import { api } from "../../scripts/api.js";
+
+const NODE = "KludgePoseEditor";
+const WIDGET_TYPE = "KLUDGE_POSE";
+
+// Keep in step with pose_editor.py (COLORS, LIMBS, TEMPLATE).
+const COLORS = [[255, 0, 0], [255, 85, 0], [255, 170, 0], [255, 255, 0], [170, 255, 0], [85, 255, 0], [0, 255, 0],
+  [0, 255, 85], [0, 255, 170], [0, 255, 255], [0, 170, 255], [0, 85, 255], [0, 0, 255], [85, 0, 255],
+  [170, 0, 255], [255, 0, 255], [255, 0, 170], [255, 0, 85]];
+const LIMBS = [[1, 2], [1, 5], [2, 3], [3, 4], [5, 6], [6, 7], [1, 8], [8, 9], [9, 10], [1, 11], [11, 12], [12, 13],
+  [1, 0], [0, 14], [14, 16], [0, 15], [15, 17]];
+const TEMPLATE = [[0.0, 0.065], [0.0, 0.145], [-0.085, 0.145], [-0.11, 0.28], [-0.125, 0.4], [0.085, 0.145],
+  [0.11, 0.28], [0.125, 0.4], [-0.055, 0.43], [-0.06, 0.62], [-0.065, 0.9], [0.055, 0.43],
+  [0.06, 0.62], [0.065, 0.9], [-0.02, 0.045], [0.02, 0.045], [-0.045, 0.055], [0.045, 0.055]];
+const JOINT_NAMES = ["nose", "neck", "right shoulder", "right elbow", "right wrist", "left shoulder", "left elbow",
+  "left wrist", "right hip", "right knee", "right ankle", "left hip", "left knee", "left ankle", "right eye",
+  "left eye", "right ear", "left ear"];
+const NEW_PERSON_X = [0.5, 0.3, 0.7, 0.15, 0.85];
+const UNDO_LIMIT = 100;
+const r1 = (v) => Math.round(v * 10) / 10;
+const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+
+function templatePerson(W, H, cx = W / 2) {
+  const h = Math.min(0.85 * H, 2.2 * W);
+  const top = (H - h) / 2;
+  return TEMPLATE.map(([x, y]) => [r1(cx + x * h), r1(top + y * h), 1]);
+}
+
+function defaultPose(W = 512, H = 768) {
+  return { width: W, height: H, people: [templatePerson(W, H)], background: null, background_opacity: 0.5 };
+}
+
+// Same mapping as fit_point in pose_editor.py: uniform scale, centered.
+function fitPoint(x, y, W0, H0, W, H) {
+  const s = Math.min(W / W0, H / H0);
+  return [(x - W0 / 2) * s + W / 2, (y - H0 / 2) * s + H / 2];
+}
+
+function el(tag, props = {}, style = {}) {
+  const e = document.createElement(tag);
+  Object.assign(e, props);
+  Object.assign(e.style, style);
+  return e;
+}
+
+class PoseEditor {
+  constructor(node) {
+    this.node = node;
+    this.state = defaultPose();
+    this.undoStack = [];
+    this.redoStack = [];
+    this.selected = 0; // selected person index, -1 for none
+    this.drag = null; // {kind: "joint" | "person", person, joint, start, orig, moved}
+    this.hover = null; // [person, joint]
+    this.bgImage = null;
+    this.bgKey = "";
+    this.view = { scale: 1, offX: 0, offY: 0 };
+    this.build();
+  }
+
+  // ---- DOM ---------------------------------------------------------------------------------------------------
+  build() {
+    const btnStyle = {
+      padding: "2px 6px", fontSize: "11px", cursor: "pointer", borderRadius: "4px",
+      border: "1px solid var(--border-color, #555)", background: "var(--comfy-input-bg, #222)",
+      color: "var(--input-text, #ddd)",
+    };
+    this.root = el("div", {}, {
+      display: "flex", flexDirection: "column", gap: "4px", width: "100%", height: "100%",
+      boxSizing: "border-box", minHeight: "0",
+    });
+    const bar = el("div", {}, { display: "flex", flexWrap: "wrap", gap: "3px", alignItems: "center" });
+    const button = (label, title, fn) => {
+      const b = el("button", { textContent: label, title, type: "button" }, btnStyle);
+      b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+      bar.append(b);
+      return b;
+    };
+    button("+ Person", "Add a person", () => this.addPerson());
+    button("− Person", "Remove the selected person", () => this.removePerson());
+    button("Bigger", "Scale the selected person up around the neck", () => this.scalePerson(1.1));
+    button("Smaller", "Scale the selected person down around the neck", () => this.scalePerson(1 / 1.1));
+    this.undoBtn = button("Undo", "Undo", () => this.undo());
+    this.redoBtn = button("Redo", "Redo", () => this.redo());
+    button("Reset", "One default person (undo brings the old pose back)", () => this.reset());
+    button("Background…", "Load a picture to trace over (editor only, not in the output)", () => this.fileInput.click());
+    this.sizeBtn = button("Fit size", "Set width and height to the background picture's size", () => this.sizeFromBackground());
+    this.clearBgBtn = button("No BG", "Remove the background picture", () => this.setBackground(null));
+    this.opacity = el("input", { type: "range", min: "0", max: "1", step: "0.05", title: "Background opacity" },
+      { width: "60px" });
+    this.opacity.addEventListener("input", () => {
+      this.state.background_opacity = parseFloat(this.opacity.value);
+      this.draw();
+    });
+    this.opacity.addEventListener("change", () => this.changed());
+    bar.append(this.opacity);
+    this.fileInput = el("input", { type: "file", accept: "image/*" }, { display: "none" });
+    this.fileInput.addEventListener("change", () => this.uploadBackground());
+    bar.append(this.fileInput);
+
+    this.wrap = el("div", {}, { position: "relative", flex: "1 1 auto", minHeight: "120px", overflow: "hidden" });
+    this.canvas = el("canvas", {}, {
+      position: "absolute", left: "0", top: "0", width: "100%", height: "100%", touchAction: "none",
+    });
+    this.wrap.append(this.canvas);
+    this.info = el("div", {}, {
+      fontSize: "10px", opacity: "0.7", color: "var(--input-text, #ddd)", whiteSpace: "nowrap",
+      overflow: "hidden", textOverflow: "ellipsis",
+    });
+    this.root.append(bar, this.wrap, this.info);
+
+    const c = this.canvas;
+    c.addEventListener("pointerdown", (e) => this.onDown(e));
+    c.addEventListener("pointermove", (e) => this.onMove(e));
+    c.addEventListener("pointerup", (e) => this.onUp(e));
+    c.addEventListener("pointercancel", (e) => this.onUp(e));
+    c.addEventListener("pointerleave", () => { if (!this.drag && this.hover) { this.hover = null; this.draw(); } });
+    c.addEventListener("dblclick", (e) => this.onDouble(e));
+    c.addEventListener("contextmenu", (e) => e.preventDefault());
+    this.resizeObserver = new ResizeObserver(() => this.draw());
+    this.resizeObserver.observe(this.wrap);
+  }
+
+  destroy() {
+    this.resizeObserver?.disconnect();
+  }
+
+  // ---- value -------------------------------------------------------------------------------------------------
+  sizeWidgets() {
+    const find = (n) => this.node.widgets?.find((w) => w.name === n);
+    return [find("width"), find("height")];
+  }
+
+  // Refit the pose when the width / height widgets no longer match it.
+  syncSize(recordUndo = true) {
+    const [ww, hw] = this.sizeWidgets();
+    const W = Number(ww?.value) || this.state.width;
+    const H = Number(hw?.value) || this.state.height;
+    if (W === this.state.width && H === this.state.height) return false;
+    if (recordUndo) this.pushUndo();
+    const { width: W0, height: H0 } = this.state;
+    this.state.people = this.state.people.map((p) => p.map((q) => {
+      if (!q) return q;
+      const [x, y] = fitPoint(q[0], q[1], W0, H0, W, H);
+      return [r1(x), r1(y), q.length > 2 ? q[2] : 1];
+    }));
+    this.state.width = W;
+    this.state.height = H;
+    return true;
+  }
+
+  getValue() {
+    this.syncSize();
+    return JSON.stringify(this.state);
+  }
+
+  setValue(v) {
+    let s = null;
+    try {
+      s = typeof v === "string" ? (v.trim() ? JSON.parse(v) : null) : v;
+    } catch (err) {
+      console.warn("[kludge Pose Editor] pose value is not JSON; keeping the current pose", err);
+      return;
+    }
+    if (!s || typeof s !== "object") s = defaultPose();
+    if (Array.isArray(s)) s = { people: s };
+    this.state = {
+      width: Number(s.width) || this.state.width,
+      height: Number(s.height) || this.state.height,
+      people: Array.isArray(s.people) ? s.people.map((p) => Array.from({ length: 18 }, (_, k) => {
+        const q = p?.[k];
+        return Array.isArray(q) && q.length >= 2 ? [Number(q[0]), Number(q[1]), q.length > 2 ? (q[2] ? 1 : 0) : 1] : null;
+      })) : [],
+      background: s.background ?? null,
+      background_opacity: s.background_opacity ?? 0.5,
+    };
+    this.selected = this.state.people.length ? 0 : -1;
+    this.drag = null;
+    this.draw();
+  }
+
+  snapshot() {
+    return JSON.stringify({ width: this.state.width, height: this.state.height, people: this.state.people });
+  }
+
+  pushUndo() {
+    this.undoStack.push(this.snapshot());
+    if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
+    this.redoStack = [];
+  }
+
+  restore(snap) {
+    const s = JSON.parse(snap);
+    Object.assign(this.state, s);
+    // put the widgets back too, so syncSize does not refit the restored pose
+    const [ww, hw] = this.sizeWidgets();
+    if (ww) ww.value = s.width;
+    if (hw) hw.value = s.height;
+    if (this.selected >= this.state.people.length) this.selected = this.state.people.length - 1;
+    this.changed();
+  }
+
+  undo() {
+    if (!this.undoStack.length) return;
+    this.redoStack.push(this.snapshot());
+    this.restore(this.undoStack.pop());
+  }
+
+  redo() {
+    if (!this.redoStack.length) return;
+    this.undoStack.push(this.snapshot());
+    this.restore(this.redoStack.pop());
+  }
+
+  // Tell the graph the value changed (marks the workflow modified, redraws).
+  changed() {
+    this.draw();
+    const w = this.widget;
+    if (w) w.callback?.(w.value);
+    this.node.setDirtyCanvas?.(true, true);
+    this.node.graph?.setDirtyCanvas?.(true, true);
+  }
+
+  // ---- edits -------------------------------------------------------------------------------------------------
+  addPerson() {
+    this.syncSize();
+    this.pushUndo();
+    const { width: W, height: H } = this.state;
+    const n = this.state.people.length;
+    this.state.people.push(templatePerson(W, H, NEW_PERSON_X[n % NEW_PERSON_X.length] * W));
+    this.selected = n;
+    this.changed();
+  }
+
+  removePerson() {
+    if (!this.state.people.length) return;
+    this.pushUndo();
+    const i = this.selected >= 0 ? this.selected : this.state.people.length - 1;
+    this.state.people.splice(i, 1);
+    this.selected = Math.min(i, this.state.people.length - 1);
+    this.changed();
+  }
+
+  scalePerson(f) {
+    const p = this.state.people[this.selected];
+    if (!p) return;
+    const c = p[1] ?? p.find((q) => q);
+    if (!c) return;
+    this.pushUndo();
+    this.state.people[this.selected] = p.map((q) => q && [r1(c[0] + (q[0] - c[0]) * f), r1(c[1] + (q[1] - c[1]) * f), q[2]]);
+    this.changed();
+  }
+
+  reset() {
+    this.syncSize();
+    this.pushUndo();
+    this.state.people = [templatePerson(this.state.width, this.state.height)];
+    this.selected = 0;
+    this.changed();
+  }
+
+  // ---- background --------------------------------------------------------------------------------------------
+  async uploadBackground() {
+    const file = this.fileInput.files?.[0];
+    this.fileInput.value = "";
+    if (!file) return;
+    const body = new FormData();
+    body.append("image", file);
+    body.append("subfolder", "kludge_pose");
+    body.append("type", "input");
+    try {
+      const res = await api.fetchApi("/upload/image", { method: "POST", body });
+      if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+      const j = await res.json();
+      this.setBackground({ filename: j.name, subfolder: j.subfolder ?? "", type: j.type ?? "input" });
+    } catch (err) {
+      console.error("[kludge Pose Editor] background upload failed", err);
+      this.info.textContent = `Background upload failed: ${err.message ?? err}`;
+    }
+  }
+
+  setBackground(bg) {
+    this.state.background = bg;
+    this.changed();
+  }
+
+  // Load the background picture when the JSON names a different one than the one shown.
+  loadBackground() {
+    const bg = this.state.background;
+    const key = bg ? `${bg.type}/${bg.subfolder}/${bg.filename}` : "";
+    if (key === this.bgKey) return;
+    this.bgKey = key;
+    this.bgImage = null;
+    if (!bg) return;
+    const img = new Image();
+    img.onload = () => { if (this.bgKey === key) { this.bgImage = img; this.draw(); } };
+    img.onerror = () => { if (this.bgKey === key) this.info.textContent = `Background not found: ${bg.filename}`; };
+    const q = new URLSearchParams({ filename: bg.filename, type: bg.type || "input", subfolder: bg.subfolder || "" });
+    img.src = api.apiURL(`/view?${q}`);
+  }
+
+  sizeFromBackground() {
+    const img = this.bgImage;
+    if (!img) return;
+    const [ww, hw] = this.sizeWidgets();
+    const r8 = (v, w) => {
+      const o = w?.options ?? {};
+      return Math.min(o.max ?? 4096, Math.max(o.min ?? 64, Math.round(v / 8) * 8));
+    };
+    if (ww) ww.value = r8(img.naturalWidth, ww);
+    if (hw) hw.value = r8(img.naturalHeight, hw);
+    if (this.syncSize()) this.changed();
+  }
+
+  // ---- geometry ----------------------------------------------------------------------------------------------
+  toPose(e) {
+    const rect = this.canvas.getBoundingClientRect();
+    const cssW = this.canvas.clientWidth || rect.width;
+    const cssH = this.canvas.clientHeight || rect.height;
+    const fx = ((e.clientX - rect.left) / rect.width) * cssW;
+    const fy = ((e.clientY - rect.top) / rect.height) * cssH;
+    const { scale, offX, offY } = this.view;
+    return [(fx - offX) / scale, (fy - offY) / scale];
+  }
+
+  // The joint under the pointer, preferring the selected person, then the ones drawn last.
+  hit(pt) {
+    const reach = 10 / Math.max(this.view.scale, 1e-6); // 10 screen pixels
+    const people = this.state.people;
+    const order = [...people.keys()].reverse();
+    if (this.selected >= 0) order.sort((a, b) => (b === this.selected) - (a === this.selected));
+    let best = null;
+    for (const i of order) {
+      people[i].forEach((q, k) => {
+        if (!q) return;
+        const d = Math.hypot(q[0] - pt[0], q[1] - pt[1]);
+        if (d <= reach && (!best || d < best.d - 1e-9)) best = { d, person: i, joint: k };
+      });
+      if (best) break;
+    }
+    return best;
+  }
+
+  // The person whose bone (a limb between two shown joints) is under the pointer.
+  hitBone(pt) {
+    const reach = 6 / Math.max(this.view.scale, 1e-6);
+    const people = this.state.people;
+    const order = [...people.keys()].reverse();
+    if (this.selected >= 0) order.sort((a, b) => (b === this.selected) - (a === this.selected));
+    for (const i of order) {
+      for (const [a, b] of LIMBS) {
+        const qa = people[i][a], qb = people[i][b];
+        if (!qa || !qb) continue;
+        const vx = qb[0] - qa[0], vy = qb[1] - qa[1];
+        const t = Math.max(0, Math.min(1, ((pt[0] - qa[0]) * vx + (pt[1] - qa[1]) * vy) / (vx * vx + vy * vy || 1)));
+        if (Math.hypot(qa[0] + t * vx - pt[0], qa[1] + t * vy - pt[1]) <= reach) return { person: i, joint: -1 };
+      }
+    }
+    return null;
+  }
+
+  clamp(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+
+  // ---- pointer -----------------------------------------------------------------------------------------------
+  onDown(e) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    this.syncSize();
+    const pt = this.toPose(e);
+    const h = this.hit(pt) ?? this.hitBone(pt);
+    if (!h) {
+      this.selected = -1;
+      this.draw();
+      return;
+    }
+    this.selected = h.person;
+    const person = this.state.people[h.person];
+    this.drag = {
+      kind: e.shiftKey || h.joint < 0 ? "person" : "joint", person: h.person, joint: h.joint, start: pt,
+      orig: person.map((q) => q && q.slice()), before: this.snapshot(), moved: false,
+    };
+    this.canvas.setPointerCapture(e.pointerId);
+    this.draw();
+  }
+
+  onMove(e) {
+    const pt = this.toPose(e);
+    if (!this.drag) {
+      const h = this.hit(pt);
+      const key = h ? [h.person, h.joint] : null;
+      const cursor = h ? (e.shiftKey ? "move" : "grab") : this.hitBone(pt) ? "move" : "default";
+      if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
+      if (String(key) !== String(this.hover)) {
+        this.hover = key;
+        this.draw();
+      }
+      return;
+    }
+    e.stopPropagation();
+    const d = this.drag;
+    const { width: W, height: H } = this.state;
+    const dx = pt[0] - d.start[0], dy = pt[1] - d.start[1];
+    if (!d.moved && Math.hypot(dx, dy) * this.view.scale < 2) return;
+    d.moved = true;
+    const person = this.state.people[d.person];
+    if (d.kind === "joint") {
+      const o = d.orig[d.joint];
+      person[d.joint] = [r1(this.clamp(o[0] + dx, 0, W)), r1(this.clamp(o[1] + dy, 0, H)), o[2]];
+    } else {
+      d.orig.forEach((o, k) => { if (o) person[k] = [r1(o[0] + dx), r1(o[1] + dy), o[2]]; });
+    }
+    this.canvas.style.cursor = "grabbing";
+    this.draw();
+  }
+
+  onUp(e) {
+    const d = this.drag;
+    if (!d) return;
+    this.drag = null;
+    try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* already released */ }
+    this.canvas.style.cursor = "default";
+    if (d.moved) {
+      this.undoStack.push(d.before);
+      if (this.undoStack.length > UNDO_LIMIT) this.undoStack.shift();
+      this.redoStack = [];
+      this.changed();
+    } else {
+      this.draw();
+    }
+  }
+
+  // Double-click a joint: hide it (left out of the output) or show it again.
+  onDouble(e) {
+    e.stopPropagation();
+    e.preventDefault();
+    const h = this.hit(this.toPose(e));
+    if (!h) return;
+    this.pushUndo();
+    const q = this.state.people[h.person][h.joint];
+    q[2] = q[2] === 0 ? 1 : 0;
+    this.changed();
+  }
+
+  // ---- drawing -----------------------------------------------------------------------------------------------
+  draw() {
+    const c = this.canvas;
+    const cssW = c.clientWidth, cssH = c.clientHeight;
+    if (!cssW || !cssH) return;
+    this.loadBackground();
+    const dpr = window.devicePixelRatio || 1;
+    if (c.width !== Math.round(cssW * dpr) || c.height !== Math.round(cssH * dpr)) {
+      c.width = Math.round(cssW * dpr);
+      c.height = Math.round(cssH * dpr);
+    }
+    const ctx = c.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssW, cssH);
+    const [ww, hw] = this.sizeWidgets();
+    const W = Number(ww?.value) || this.state.width, H = Number(hw?.value) || this.state.height;
+    if (W !== this.state.width || H !== this.state.height) {
+      // widgets changed outside the editor: refit now (undoable)
+      this.syncSize();
+    }
+    const scale = Math.min(cssW / W, cssH / H);
+    const offX = (cssW - W * scale) / 2, offY = (cssH - H * scale) / 2;
+    this.view = { scale, offX, offY };
+    const X = (x) => offX + x * scale, Y = (y) => offY + y * scale;
+
+    ctx.fillStyle = "#000";
+    ctx.fillRect(offX, offY, W * scale, H * scale);
+    if (this.bgImage && this.state.background) {
+      const img = this.bgImage;
+      const s = Math.min(W / img.naturalWidth, H / img.naturalHeight);
+      const bw = img.naturalWidth * s, bh = img.naturalHeight * s;
+      ctx.globalAlpha = this.state.background_opacity ?? 0.5;
+      ctx.drawImage(img, X((W - bw) / 2), Y((H - bh) / 2), bw * scale, bh * scale);
+      ctx.globalAlpha = 1;
+    }
+    ctx.strokeStyle = "rgba(255,255,255,0.25)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(offX + 0.5, offY + 0.5, W * scale - 1, H * scale - 1);
+
+    const stick = Math.max(2, 8 * scale);
+    const rad = Math.max(3.5, 4 * scale);
+    ctx.lineCap = "round";
+    this.state.people.forEach((p, i) => {
+      const dim = this.selected >= 0 && i !== this.selected ? 0.55 : 1;
+      LIMBS.forEach(([a, b], li) => {
+        const qa = p[a], qb = p[b];
+        if (!qa || !qb) return;
+        const hidden = qa[2] === 0 || qb[2] === 0;
+        ctx.strokeStyle = hidden ? "rgba(128,128,128,0.35)" : rgb(COLORS[li].map((v) => v * 0.6), dim);
+        ctx.lineWidth = hidden ? 1 : stick;
+        ctx.setLineDash(hidden ? [3, 3] : []);
+        ctx.beginPath();
+        ctx.moveTo(X(qa[0]), Y(qa[1]));
+        ctx.lineTo(X(qb[0]), Y(qb[1]));
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+    });
+    this.state.people.forEach((p, i) => {
+      const sel = i === this.selected;
+      const dim = this.selected >= 0 && !sel ? 0.55 : 1;
+      p.forEach((q, k) => {
+        if (!q) return;
+        const hov = this.hover && this.hover[0] === i && this.hover[1] === k;
+        const r = hov ? rad * 1.5 : rad;
+        ctx.beginPath();
+        ctx.arc(X(q[0]), Y(q[1]), r, 0, Math.PI * 2);
+        if (q[2] === 0) {
+          ctx.strokeStyle = "rgba(160,160,160,0.8)";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = rgb(COLORS[k], dim);
+          ctx.fill();
+          if (sel) {
+            ctx.strokeStyle = "rgba(255,255,255,0.9)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+          }
+        }
+      });
+    });
+
+    this.undoBtn.disabled = !this.undoStack.length;
+    this.redoBtn.disabled = !this.redoStack.length;
+    this.undoBtn.style.opacity = this.undoBtn.disabled ? "0.45" : "1";
+    this.redoBtn.style.opacity = this.redoBtn.disabled ? "0.45" : "1";
+    const hasBg = !!this.state.background;
+    this.sizeBtn.style.display = this.clearBgBtn.style.display = this.opacity.style.display = hasBg ? "" : "none";
+    this.opacity.value = String(this.state.background_opacity ?? 0.5);
+    if (!this.info.textContent.startsWith("Background") || !hasBg) {
+      const hv = this.hover ? `${JOINT_NAMES[this.hover[1]]} (person ${this.hover[0] + 1}) · ` : "";
+      this.info.textContent = `${hv}${W}×${H}, ${this.state.people.length} people · drag a joint · drag a bone `
+        + "(or Shift+drag) moves a person · double-click hides a joint";
+    }
+  }
+}
+
+app.registerExtension({
+  name: "kludge.PoseEditor",
+
+  getCustomWidgets() {
+    return {
+      [WIDGET_TYPE](node, inputName) {
+        const editor = new PoseEditor(node);
+        const widget = node.addDOMWidget(inputName, WIDGET_TYPE, editor.root, {
+          getValue: () => editor.getValue(),
+          setValue: (v) => editor.setValue(v),
+          getMinHeight: () => 260,
+          hideOnZoom: false,
+        });
+        editor.widget = widget;
+        node.kludgePoseEditor = editor;
+        const onRemove = widget.onRemove;
+        widget.onRemove = function () {
+          editor.destroy();
+          return onRemove?.apply(this, arguments);
+        };
+        return { widget };
+      },
+    };
+  },
+
+  nodeCreated(node) {
+    if (node.comfyClass !== NODE) return;
+    const editor = node.kludgePoseEditor;
+    if (!editor) return;
+    for (const name of ["width", "height"]) {
+      const w = node.widgets?.find((x) => x.name === name);
+      if (!w) continue;
+      const cb = w.callback;
+      w.callback = function () {
+        const r = cb?.apply(this, arguments);
+        if (editor.syncSize()) editor.changed();
+        return r;
+      };
+    }
+    const [w, h] = node.size;
+    node.setSize?.([Math.max(w, 380), Math.max(h, 600)]);
+    requestAnimationFrame(() => editor.draw());
+  },
+});

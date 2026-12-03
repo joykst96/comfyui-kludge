@@ -2,8 +2,8 @@
 
 Makeshift ComfyUI helper nodes, added as needs come up. Category `kludge`.
 Most are for Anima (2B / 2.9B): the nodes named Anima are Anima only. Spectrum also works on
-MOSS-Image and MiniMax H3, and Guider Track Model works with any model. OpenPose to 3D Body makes
-control pictures for toyxyz's Anima 3D pose LLLite.
+MOSS-Image and MiniMax H3, and Guider Track Model works with any model. Pose Editor and OpenPose to
+3D Body make control pictures for toyxyz's Anima 3D pose LLLite.
 
 This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
@@ -126,10 +126,18 @@ Put it between the guider node and SamplerCustomAdvanced's `guider` input. Outpu
 a row with decode: 1.30 / 2.94 / 3.73 s per step without it, 1.30 / 1.30 / 1.30 with it. Not needed
 with KSampler, whose model input is tracked directly.
 
+**Pose Editor** (`KludgePoseEditor`) — make an OpenPose picture by dragging the joints of a COCO-18 skeleton
+inside the node. Drag a joint to move it, drag a bone (or Shift+drag) to move the whole person, double-click a
+joint to leave it out; buttons add, remove and scale people, undo and redo, and load a background picture to trace
+over (uploaded to `input/kludge_pose/`, shown only in the editor). `width` and `height` set the picture size; changing
+them scales the pose to fit. The pose is kept as JSON in the node's `pose` value, so it is saved with the workflow,
+and the picture is drawn in Python from that JSON (controlnet_aux colors on black, unantialiased joints), so a
+prompt sent through the API gives the same picture. No libraries: plain canvas in the browser, numpy on the server.
+
 **OpenPose to 3D Body** (`KludgeOpenPoseTo3DBody`) — turns an OpenPose picture into a render of a posed
 3D body in the style toyxyz's `anima_3dpose_outline_7000` LLLite was trained on (shaded body on black,
 thick outline in the complementary color), so a 2D pose can drive that LLLite. The joints are read from
-the picture's colors (the standard controlnet_aux palette and AlekPet's PoseNode
+the picture's colors (the standard controlnet_aux palette, which Pose Editor draws, and AlekPet's PoseNode
 palette, chosen automatically), each bone gets a depth from how much shorter it is than the body's bone, and the body is
 posed to match and rendered from a camera that puts every joint back on its pixel. Several people get
 the colors in `body_colors`, one per person. `proportion_tolerance` (0.5–1.0) is how much shorter
@@ -155,6 +163,8 @@ Parts follow other projects' code, whose licenses and notices are kept:
   the spectral expansion in `speed.py` follows anima_lora's `spd_core` (LICENSE-anima-lora).
 - `negpip.py`: this pack's own code (MIT); only the idea comes from NegPiP (see Thanks), no code was
   taken from any NegPip implementation.
+- `pose_editor.py`, `web/pose_editor.js`: this pack's own code (MIT), written from scratch without reading other
+  pose editors' code.
 - `pose3d.py`: this pack's own code (MIT). It contains no mesh data; the MHR body (Meta, Apache-2.0)
   is read from the installed editor pack at run time.
 - `snapref.py`: the weight file loading, reference encoding and reference image handling follow the

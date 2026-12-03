@@ -8,8 +8,8 @@ Guider Track Model: ComfyUI 0.45.0, comfy-aimdo 0.6.0 (2026-11-18).
 SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20);
 style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24); reference cache as in node 68f635b (2026-12-01).
 NegPip: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 (2026-11-29).
-OpenPose to 3D Body: ComfyUI 0.45.0, toyxyz test nodes and RS MultiCharacter Sampler as installed on 2026-12-04,
-LLLite anima_3dpose_outline_7000 (2026-12-04).
+Pose Editor: ComfyUI 0.45.0, frontend 1.58.5 (2026-12-04). OpenPose to 3D Body: ComfyUI 0.45.0, toyxyz test nodes
+and RS MultiCharacter Sampler as installed on 2026-12-04, LLLite anima_3dpose_outline_7000 (2026-12-04).
 Recheck after updating any of these. The quickest check for each node is listed with it.
 
 ## Block Compile — the stopgap one, steps off ComfyUI's direction
@@ -439,6 +439,38 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - bypass (Ctrl+B, frontend 1.58.5): KSampler gets model from Block Compile, positive and negative from their
     own encoders (checked with `app.graphToPrompt()`).
   - CFG 4.5 default setup with `negative_out` keep and zero_out: runs without errors.
+
+## Pose Editor — a custom widget in the frontend, drawing in Python
+
+- Front end `web/pose_editor.js` uses only the public extension API: `app.registerExtension` with
+  `getCustomWidgets` (a widget for the input type `KLUDGE_POSE`), `node.addDOMWidget(name, type, element,
+  {getValue, setValue, getMinHeight})`, `nodeCreated`, `api.fetchApi("/upload/image")` and `api.apiURL("/view")`.
+  No `scripts/utils.js` or other internal module. If a frontend update renames or drops one of these, the node shows
+  a plain input socket for `pose` or no canvas; the value is still the JSON, so saved workflows keep their poses.
+- The pose lives in the widget value (JSON, see `pose_editor.py`'s docstring) and is saved in `widgets_values` as the
+  third entry. The backend accepts the custom type's value as is (ComfyUI validates only INT/FLOAT/STRING/BOOLEAN/COMBO
+  widget values); a ComfyUI that starts checking unknown widget types would reject it. A value that is not JSON
+  is logged ("pose value is not JSON") and the editor keeps its current pose.
+- `COLORS`, `LIMBS` and `TEMPLATE` exist twice, in `pose_editor.py` and `web/pose_editor.js`: change both. The editor's
+  default pose must equal the Python default (`object_info` `pose` default), which the check below compares.
+- The picture: limbs as filled ellipses in 0.6 x the limb color, joints as radius-4 discs in the exact keypoint color
+  on top, nothing antialiased, pixel centers at +0.5. `pose3d.decode_openpose` relies on the exact disc colors; if the
+  drawing changes (antialiasing, blending the discs), run the decode check.
+- Background pictures go to `input/kludge_pose/` through the normal upload route and are only shown in the editor.
+- Not checked: the Vue node mode ("Nodes 2.0", off in this install), touch input.
+- Check (server with only this pack, `--disable-all-custom-nodes --whitelist-custom-nodes comfyui-kludge`, and the
+  full server with AlekPet's pack too):
+  - `pose_editor.draw_pose` → `pose3d.decode_openpose` on 44 poses (1–3 people, 4 canvas sizes, joints jittered): all
+    1494 joints found, mean error 0.12 px, max 2.3 px (where a disc overlaps another). Script:
+    `output/pose_editor_20261204/t_decode.py`.
+  - In the browser: a new node's `pose` value equals the Python default; dragging a joint, dragging a bone (moves the
+    person), + Person, double-click (hides a joint; the output and the 3D body leave it out), changing `width`
+    (pose rescaled, centered; Undo puts the width back) and a background upload all work; the pose survives a page
+    reload and `app.graph.serialize()` → `app.loadGraphData()`.
+  - Run Pose Editor → OpenPose to 3D Body → Preview Image: the moved joints show in the 3D body. An API prompt with
+    an empty `pose` gives the default pose, one with joints missing (`null`) draws the rest.
+  - With AlekPet's pack loaded, PoseNode and Pose Editor both show and work. No console errors from this pack.
+  Done 2026-12-04.
 
 ## OpenPose to 3D Body — another pack's mesh file, guessed depth
 

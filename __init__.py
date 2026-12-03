@@ -4,6 +4,7 @@ from .int8_quantize import KludgeAnimaInt8Quantize
 from .lora_remap import KludgeAnima29BLoraRemap
 from .negpip import KludgeAnimaNegPip
 from .pose3d import KludgeOpenPoseTo3DBody
+from .pose_editor import KludgePoseEditor
 from .snapref import KludgeAnimaSnapRef
 from .spectrum import KludgeAnimaSpectrum
 from .speed import KludgeAnimaSPEED
@@ -18,6 +19,7 @@ NODE_CLASS_MAPPINGS = {
     "KludgeAnimaSnapRef": KludgeAnimaSnapRef,
     "KludgeAnimaNegPip": KludgeAnimaNegPip,
     "KludgeOpenPoseTo3DBody": KludgeOpenPoseTo3DBody,
+    "KludgePoseEditor": KludgePoseEditor,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeAnimaInt8Quantize": "Anima INT8 Quantize (kludge)",
@@ -29,4 +31,8 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeAnimaSnapRef": "Anima SnapRef (kludge)",
     "KludgeAnimaNegPip": "Anima NegPip (kludge)",
     "KludgeOpenPoseTo3DBody": "OpenPose to 3D Body (kludge)",
+    "KludgePoseEditor": "Pose Editor (kludge)",
 }
+
+# Front end of Pose Editor (web/pose_editor.js).
+WEB_DIRECTORY = "./web"
