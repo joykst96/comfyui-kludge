@@ -11,9 +11,18 @@ The editor poses the same rig the renderer uses, so the picture is what the edit
    "people": [{"body": one of body_types() (female / male, or pose3d.BODY_TYPES),
                "rotations": {bone: [qx, qy, qz, qw], ...},   # applied after the bone's bind-local rotation
                "root_t": [x, y, z],                           # world offset of the whole body
-               "keypoints": {"neck": [x, y, z], ...}}]}       # optional; used only when rotations is missing
+               "keypoints": {"neck": [x, y, z], ...},         # optional; used only when rotations is missing
+               "procedural": false}],                         # optional, editor only: see below
+   # optional, editor only:
+   "follow_input": true,       # false once the user edits while pose3d_in is connected (the input is then ignored)
+   "home_camera": {...},       # camera of "Reset view" (default DEFAULT_CAMERA)
+   "floor_y": 0.0}             # height of the editor's floor grid
 World: metres, Y up, +X the body's left, +Z the body's front (rest pose faces the default camera).
 A person given only 3D keypoints (COCO-18 names as in pose3d.KP) is fitted with pose3d.Poser.
+The renderer takes the rotations of every bone as given. The editor fills in the twist bones from their source
+bones (the MHR export's proceduralRotations) and writes them into rotations, unless the person has
+"procedural": false: OpenPose to 3D Body poses without twist bones, so its people carry that flag and keep looking
+exactly like its render.
 """
 import json
 import math
@@ -22,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .pose3d import ASSET_CANDIDATES, DEFAULT_COLORS, KP, Poser, _quat, get_rig, hex_rgb, render
+from .pose3d import ASSET_CANDIDATES, DEFAULT_COLORS, KP, Poser, _mat_to_quat, get_rig, hex_rgb, quat_pose, render
 from .pose_editor import draw_pose
 
 DEFAULT_CAMERA = {"pos": [0.0, 0.95, 3.4], "target": [0.0, 0.88, 0.0], "fov": 36.0}  # keep in step with the JS
@@ -52,24 +61,6 @@ def rig_for(body):
         return get_rig(str(base.parent / "mhr_male.json.gz"))
     # get_rig() (no path) is the cache entry OpenPose to 3D Body uses; share it for the default mesh
     return get_rig()
-
-
-def _mat_to_quat(m):
-    """Rotation matrix -> quaternion [x, y, z, w] (inverse of pose3d._quat)."""
-    t = np.trace(m)
-    if t > 0:
-        s = math.sqrt(t + 1.0) * 2
-        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s]
-    else:
-        i = int(np.argmax(np.diag(m)))
-        j, k = (i + 1) % 3, (i + 2) % 3
-        s = math.sqrt(1.0 + m[i, i] - m[j, j] - m[k, k]) * 2
-        q = [0.0, 0.0, 0.0, (m[k, j] - m[j, k]) / s]
-        q[i] = 0.25 * s
-        q[j] = (m[j, i] + m[i, j]) / s
-        q[k] = (m[k, i] + m[i, k]) / s
-    q = np.asarray(q)
-    return (q / np.linalg.norm(q)).tolist()
 
 
 _PROC = {}
@@ -157,6 +148,15 @@ def parse_state(text):
     return cam, people
 
 
+def follows_input(text):
+    """The editor value's mode: True (default) = a connected pose3d_in is rendered, False = the user edited."""
+    try:
+        s = json.loads(text) if isinstance(text, str) and text.strip() else {}
+    except ValueError:
+        return True
+    return not (isinstance(s, dict) and s.get("follow_input") is False)
+
+
 def pose_person(p):
     """One person dict -> (rig, globals g, skinned verts)."""
     rig = rig_for(p.get("body", ""))
@@ -172,9 +172,8 @@ def pose_person(p):
             if i is None or len(q) != 4:
                 continue
             q = np.asarray(q, dtype=np.float64)
-            n = np.linalg.norm(q)
-            if n > 1e-9:
-                pose_r[i] = _quat(q / n)
+            if np.linalg.norm(q) > 1e-9:
+                pose_r[i] = quat_pose(q)
         g = rig.globals_(pose_r, root_t)
     return rig, g, rig.skin(g)
 
@@ -235,6 +234,12 @@ class KludgePose3DEditor:
                                                 "trained with 4."}),
             # Drawn by web/pose3d_editor.js; the value is the JSON described in this file's docstring.
             "pose3d": ("KLUDGE_POSE3D", {"default": json.dumps(default_state())}),
+        }, "optional": {
+            "pose3d_in": ("STRING", {"forceInput": True,
+                                     "tooltip": "A 3D pose to start from, e.g. OpenPose to 3D Body's pose3d. While the "
+                                                "editor follows the input, each run renders it (at its own size) and "
+                                                "shows it in the editor. Editing switches to your own pose; "
+                                                "'Follow input' goes back."}),
         }}
 
     RETURN_TYPES = ("IMAGE", "MASK", "IMAGE")
@@ -247,6 +252,16 @@ class KludgePose3DEditor:
                    "picture. Needs ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler installed for "
                    "the MHR mesh file.")
 
-    def run(self, width, height, body_colors, outline_px, pose3d):
-        img, mask, op, _ = render_state(pose3d, width, height, colors=body_colors, outline_px=outline_px)
-        return (img.unsqueeze(0), mask.unsqueeze(0), torch.from_numpy(op).float().div(255.0).unsqueeze(0))
+    def run(self, width, height, body_colors, outline_px, pose3d, pose3d_in=None):
+        text, W, H = pose3d, width, height
+        has_in = isinstance(pose3d_in, str) and pose3d_in.strip() != ""
+        if has_in and follows_input(pose3d):
+            # the input's own size: its camera was set up for that frame (the editor copies it to width/height)
+            s = json.loads(pose3d_in)
+            text, W, H = pose3d_in, int(s.get("width") or width), int(s.get("height") or height)
+        img, mask, op, _ = render_state(text, W, H, colors=body_colors, outline_px=outline_px)
+        out = (img.unsqueeze(0), mask.unsqueeze(0), torch.from_numpy(op).float().div(255.0).unsqueeze(0))
+        if not has_in:
+            return out
+        # the editor keeps the last input (for "Follow input") and shows it while it follows
+        return {"ui": {"pose3d_in": [pose3d_in]}, "result": out}

@@ -4,11 +4,14 @@
 // ./vendor/three, loaded only when a 3D Pose Editor node exists) and the ComfyUI frontend's extension API.
 // The widget value is the JSON that pose3d_editor.py renders: bone rotations after the bind-local rotation,
 // root offset and camera, in the same rig the renderer uses, so the output picture is what this view shows.
+// With pose3d_in connected (e.g. OpenPose to 3D Body's pose3d) the editor follows the input until you edit; then
+// your pose is rendered and the input ignored until "Follow input" (state.follow_input).
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
 
 const NODE = "KludgePose3DEditor";
+const INPUT = "pose3d_in";
 const WIDGET_TYPE = "KLUDGE_POSE3D";
 const THREE_URL = new URL("./vendor/three/three.bundle.min.mjs", import.meta.url).href;
 const DEFAULT_CAMERA = { pos: [0, 0.95, 3.4], target: [0, 0.88, 0], fov: 36 };
@@ -78,6 +81,8 @@ class Person {
     this.bindQ = mesh.localTransforms.map((t) => new T.Quaternion(...t.quaternion));
     this.pose = mesh.names.map(() => new T.Quaternion());
     this.proc = mesh.proceduralRotations || [];
+    // false for people from OpenPose to 3D Body: their twist bones stay as given, as that node rendered them
+    this.procedural = true;
     this.group = new T.Group();
     this.bones = mesh.localTransforms.map((t, i) => {
       const b = new T.Bone();
@@ -153,6 +158,7 @@ class Person {
 
   // Twist bones follow a fraction of their source's twist (proceduralRotations of the MHR export).
   updateProcedural() {
+    if (!this.procedural) return;
     const T = this.T;
     const axes = [new T.Vector3(1, 0, 0), new T.Vector3(0, 1, 0), new T.Vector3(0, 0, 1)];
     for (const pr of this.proc) {
@@ -182,6 +188,7 @@ class Person {
   }
 
   setState(p) {
+    this.procedural = p.procedural !== false;
     for (let i = 0; i < this.pose.length; i++) this.pose[i].identity();
     for (const [name, q] of Object.entries(p.rotations || {})) {
       const i = this.idx[name];
@@ -198,7 +205,9 @@ class Person {
     this.pose.forEach((q, i) => {
       if (Math.abs(q.w) < 0.999999) rotations[this.names[i]] = [r5(q.x), r5(q.y), r5(q.z), r5(q.w)];
     });
-    return { body: this.body, rotations, root_t: this.group.position.toArray().map(r5) };
+    const out = { body: this.body, rotations, root_t: this.group.position.toArray().map(r5) };
+    if (!this.procedural) out.procedural = false;
+    return out;
   }
 
   updateHandles() {
@@ -238,7 +247,7 @@ class Pose3DEditor {
     this.modeBtn = btn("Turn", "Turn joints / move the selected person (pelvis)", () => this.toggleMode());
     btn("Reset pose", "Rest pose for the selected person", () => this.resetPose());
     btn("Mirror", "Mirror the selected person's pose left/right", () => this.mirror());
-    btn("Reset view", "Default camera", () => this.resetView());
+    btn("Reset view", "Default camera (the input's camera for a pose from pose3d_in)", () => this.resetView());
     this.bodySel = el("select", { title: "Body of the selected person, and of new people" }, { fontSize: "11px" });
     this.bodySel.addEventListener("change", () => this.setBody(this.bodySel.value));
     bar.append(this.bodySel);
@@ -255,6 +264,14 @@ class Pose3DEditor {
     });
     bar.append(this.fov);
     this.bigBtn = btn("Big", "Open the editor large / back into the node", () => this.toggleBig());
+    // shown while pose3d_in is connected
+    this.inBar = el("div", {}, { display: "none", gap: "6px", alignItems: "center", fontSize: "11px" });
+    this.inLabel = el("span");
+    this.followBtn = el("button", { textContent: "Follow input",
+      title: "Render pose3d_in again from the next run (shows the last input now if there was a run)" },
+    { fontSize: "11px", padding: "1px 6px", cursor: "pointer" });
+    this.followBtn.addEventListener("click", (e) => { e.stopPropagation(); this.followInput(); });
+    this.inBar.append(this.inLabel, this.followBtn);
 
     this.wrap = el("div", {}, {
       position: "relative", flex: "1 1 auto", minHeight: "160px", overflow: "hidden", background: "#111",
@@ -263,7 +280,7 @@ class Pose3DEditor {
       fontSize: "10px", opacity: "0.7", color: "var(--input-text, #ddd)", whiteSpace: "nowrap", overflow: "hidden",
       textOverflow: "ellipsis",
     });
-    this.panel.append(bar, this.wrap, this.info);
+    this.panel.append(bar, this.inBar, this.wrap, this.info);
     this.info.textContent = "Loading three.js and the MHR body...";
     this.resizeObserver = new ResizeObserver(() => this.layout());
     this.resizeObserver.observe(this.wrap);
@@ -292,8 +309,8 @@ class Pose3DEditor {
     const key = new T.DirectionalLight(0xffffff, 3.2);
     key.position.set(-2, 3.05, 3);
     this.scene.add(key);
-    const grid = new T.GridHelper(4, 8, 0x444444, 0x2a2a2a);
-    this.scene.add(grid);
+    this.grid = new T.GridHelper(4, 8, 0x444444, 0x2a2a2a);
+    this.scene.add(this.grid);
     this.camera = new T.PerspectiveCamera(36, 1, 0.05, 100);
     this.orbit = new T.OrbitControls(this.camera, canvas);
     this.orbit.enableDamping = false;
@@ -366,10 +383,17 @@ class Pose3DEditor {
       camera: { ...DEFAULT_CAMERA, ...(s.camera || {}) },
       people: Array.isArray(s.people) ? s.people.filter((p) => p && typeof p === "object") : [],
     };
+    for (const k of ["follow_input", "home_camera", "floor_y"]) if (k in s) this.state[k] = s[k];
+    this.updateInputStatus();
     if (this.T) this.rebuild();
   }
 
-  changed() {
+  // edit = a change the user made: while pose3d_in is connected it stops the editor following the input
+  changed({ edit = true } = {}) {
+    if (edit && this.state.follow_input !== false && this.inputLinked()) {
+      this.state.follow_input = false;
+      this.updateInputStatus();
+    }
     this.syncState();
     this.node.setDirtyCanvas?.(true, true);
     app.graph?.setDirtyCanvas?.(true, true);
@@ -384,7 +408,9 @@ class Pose3DEditor {
     const s = this.undo.pop();
     if (!s) return;
     const sel = this.selected && { i: this.people.indexOf(this.selected.person), bone: this.selected.bone };
+    const follow = this.state.follow_input;
     this.state = JSON.parse(s);
+    if (follow === undefined) delete this.state.follow_input; else this.state.follow_input = follow;
     this.rebuild(sel);
     this.changed();
   }
@@ -431,6 +457,56 @@ class Pose3DEditor {
     this.updateInfo();
   }
 
+  // ---- pose3d_in ---------------------------------------------------------------------------------------------
+  inputLinked() {
+    return this.node.inputs?.find((i) => i.name === INPUT)?.link != null;
+  }
+
+  updateInputStatus() {
+    if (!this.inBar) return;
+    const linked = this.inputLinked();
+    this.inBar.style.display = linked ? "flex" : "none";
+    if (!linked) return;
+    const follow = this.state.follow_input !== false;
+    this.inLabel.textContent = follow ? "\u25cf Following pose3d_in: each run shows the input here"
+      : "\u25cf Your edit: runs render this pose, pose3d_in is ignored";
+    this.inLabel.style.color = follow ? "#6c6" : "#e9a040";
+    this.followBtn.disabled = follow;
+    this.followBtn.style.opacity = follow ? "0.5" : "1";
+  }
+
+  // A run sent the input it got (pose3d_editor.py, ui "pose3d_in").
+  onExecuted(msg) {
+    const text = msg?.[INPUT]?.[0];
+    if (typeof text !== "string") return;
+    this.lastInput = text;
+    if (this.state.follow_input !== false && text !== this.appliedInput) this.applyInput(text);
+  }
+
+  applyInput(text) {
+    let s;
+    try { s = JSON.parse(text); } catch (err) {
+      console.warn("[kludge 3D Pose Editor] pose3d_in is not JSON", err);
+      return;
+    }
+    // the run rendered the input at its own size; the editor's frame follows
+    const [ww, hw] = this.sizeWidgets();
+    if (ww && Number(s.width)) ww.value = Number(s.width);
+    if (hw && Number(s.height)) hw.value = Number(s.height);
+    this.appliedInput = text;
+    this.setValue({ ...s, follow_input: true });
+    this.changed({ edit: false });
+  }
+
+  followInput() {
+    this.pushUndo();
+    this.state.follow_input = true;
+    this.appliedInput = null;
+    if (this.lastInput) this.applyInput(this.lastInput);
+    this.updateInputStatus();
+    this.changed({ edit: false });
+  }
+
   applyCamera() {
     if (!this.camera) return;
     const c = this.state.camera;
@@ -440,6 +516,7 @@ class Pose3DEditor {
     this.camera.updateProjectionMatrix();
     this.orbit.update();
     this.fov.value = String(c.fov);
+    this.grid.position.y = Number(this.state.floor_y) || 0;
     this.requestDraw();
   }
 
@@ -456,7 +533,7 @@ class Pose3DEditor {
 
   resetView() {
     this.pushUndo();
-    this.state.camera = structuredClone(DEFAULT_CAMERA);
+    this.state.camera = structuredClone(this.state.home_camera || DEFAULT_CAMERA);
     this.applyCamera();
     this.changed();
   }
@@ -724,12 +801,25 @@ app.registerExtension({
           editor.requestDraw();
         } else {
           editor.layout();
-          editor.changed();
+          editor.changed({ edit: false });
         }
         return r;
       };
     }
+    const onExecuted = node.onExecuted;
+    node.onExecuted = function (msg) {
+      const r = onExecuted?.apply(this, arguments);
+      editor.onExecuted(msg);
+      return r;
+    };
+    const onConnectionsChange = node.onConnectionsChange;
+    node.onConnectionsChange = function () {
+      const r = onConnectionsChange?.apply(this, arguments);
+      editor.updateInputStatus();
+      return r;
+    };
+    requestAnimationFrame(() => editor.updateInputStatus());  // links of a loaded workflow
     const [w, h] = node.size;
-    node.setSize?.([Math.max(w, 400), Math.max(h, 640)]);
+    node.setSize?.([Math.max(w, 400), Math.max(h, 660)]);
   },
 });

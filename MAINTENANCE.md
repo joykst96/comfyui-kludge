@@ -568,6 +568,20 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   same OpenPose on `female_mhr` and the new type; `gen_sheet_*.jpg`): poses followed alike except a child with arms
   straight up, which became hands behind the head on the child body (0/2 against 2/2). Male gave broader shoulders
   and arms, child a bigger head and shorter legs; adult women changed little.
+- `Poser` keeps every bone's pose a rotation: `rotate_world` conjugates with the inverse of the parent frame and
+  projects the result to the nearest rotation (SVD). Until 2026-12-04 it used the transpose, which is the inverse only
+  to the float32 precision of the asset's quaternions; over the spine iterations the poses drifted away from
+  rotations (determinant down to 0.976) and limbs came out up to 1.7% short. Since the fix bone lengths hold to 1e-7;
+  pictures differ from before by 2–4% of pixels, mask IoU 0.99 or more (`output/pose3d_link_20261204`,
+  `fitcheck.py` saves renders and fit numbers, `beforeafter.py` compares, `before_after.jpg`).
+- `fit()` ends by rounding each pose through a quaternion (`quat_pose(_mat_to_quat(...))`), the form a 3D Pose Editor
+  value stores, so the `pose3d` output renders to the same bits in the editor node. The output: Poser's rotations
+  and root offset, `procedural: false` per person (the twist bones stay as posed), the render camera (at the origin,
+  looking along -Z; the target is put on that axis at the mean pelvis depth so the editor orbits about the bodies),
+  the same camera as `home_camera`, and `floor_y` (the lowest ankle minus the rest ankle height) for the editor's
+  grid. Check: `check_export.py` renders 4 OpenPose pictures and a 2-person one on all 4 body types through this node
+  and through `pose3d_editor.render_state(pose3d)`: identical pixels and masks in all 20. If a person fails to lift
+  (no neck or hips), it is left out of `pose3d`; the editor then colors the people after it one place earlier.
 
 ## 3D Pose Editor — three.js in a custom widget, the same rig on both sides
 
@@ -591,6 +605,17 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   applies whatever it gets and does not recompute them. At the end of a wrist drag the twist about the forearm
   moves from `*_wrist` to `*_wrist_twist`, the bone the forearm twist bones follow.
 - Camera: `pos`, `target`, vertical `fov`, up +Y, as in `pose3d.render`. `DEFAULT_CAMERA` exists in both files.
+- `procedural: false` on a person turns off the twist-bone rule for that person in the JS (load, drags, mirror), so
+  people from OpenPose to 3D Body keep the twist bones it posed (none) and the view matches its picture. Without the
+  flag the editor would twist the arms' twist bones on load and the first run would differ from the input.
+- `pose3d_in` (optional STRING, `forceInput`): the value's `follow_input` (missing = true) decides in Python
+  (`follows_input`) whether a connected input is rendered, at the input's `width`/`height`. Whenever an input is
+  connected the node returns it as the ui message `pose3d_in`; the JS `onExecuted` keeps it as the last input and, if
+  still following, loads it into the view and sets `width`/`height`. `changed({ edit })` switches `follow_input` to
+  false on any user edit while the input is linked (joints, move, camera orbit/pan/zoom end, fov, reset, mirror,
+  body, add/delete, undo); `width`/`height`/`body_colors` changes and loading the input are not edits. Old saved
+  workflows have no `pose3d_in` link and no flag and render their own value as before. If ComfyUI stops sending
+  cached nodes' ui messages, a following editor still renders the input but its view updates only on a real run.
 - Mirror assumes the rig is mirror-symmetric in X with `l_`/`r_` bone pairs (exact on MHR).
 - Not checked: the Vue node mode, touch input, many 3D Pose Editor nodes at once (one WebGL context each; browsers
   allow about 16).
@@ -611,6 +636,16 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     through its `openpose` output → OpenPose to 3D Body: `sheet_reach.jpg`, `sheet_behind.jpg`,
     `sheet_leanback.jpg`, `sheet_stride34.jpg`. Look at the pictures.
   Done 2026-12-04.
+- Check of `pose3d_in` (2026-12-04, `output/pose3d_link_20261204`): `nodecheck.py` (following: the picture and
+  mask equal OpenPose to 3D Body's, at the input's size; edited: the widget's pose; no input: the old tuple return).
+  Browser, Pose Editor → OpenPose to 3D Body (male) → 3D Pose Editor → Preview Image: the first run loads the
+  input's pose and camera into the view and the picture matches the view (`browser/run1_follow.png`, view left,
+  picture right); turning the right shoulder switches to the orange "your edit" line and the next run renders the
+  turned arm (`run2_edited.png`); Follow input shows the input again at once and the next run equals the first
+  bit for bit; edited and following states survive `serialize()` → `loadGraphData()`, an edited pose still renders
+  after reloading (`re_edited_reloaded.png`) and Follow input without a stored input switches back on the next run;
+  an old-format workflow (no `pose3d_in`, 2 outputs on OpenPose to 3D Body) loads and renders its own pose
+  (`old_workflow.png`); Reset view returns to the input's camera. No console errors from this pack.
 
 ## Releasing to the Comfy Registry
 

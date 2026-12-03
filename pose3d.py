@@ -45,6 +45,24 @@ def _quat(q):
                      [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
 
+def _mat_to_quat(m):
+    """Rotation matrix -> quaternion [x, y, z, w] (inverse of _quat)."""
+    t = np.trace(m)
+    if t > 0:
+        s = math.sqrt(t + 1.0) * 2
+        q = [(m[2, 1] - m[1, 2]) / s, (m[0, 2] - m[2, 0]) / s, (m[1, 0] - m[0, 1]) / s, 0.25 * s]
+    else:
+        i = int(np.argmax(np.diag(m)))
+        j, k = (i + 1) % 3, (i + 2) % 3
+        s = math.sqrt(1.0 + m[i, i] - m[j, j] - m[k, k]) * 2
+        q = [0.0, 0.0, 0.0, (m[k, j] - m[j, k]) / s]
+        q[i] = 0.25 * s
+        q[j] = (m[j, i] + m[i, j]) / s
+        q[k] = (m[k, i] + m[i, k]) / s
+    q = np.asarray(q)
+    return (q / np.linalg.norm(q)).tolist()
+
+
 class Rig:
     def __init__(self, path=None):
         path = Path(path) if path else next((p for p in ASSET_CANDIDATES if p.is_file()), None)
@@ -506,6 +524,19 @@ def _frac_rot(r, t):
     return _axis_angle(axis, ang * t)
 
 
+def _nearest_rot(m):
+    """Closest rotation matrix (polar decomposition)."""
+    u, _, vt = np.linalg.svd(m)
+    return u @ np.diag([1, 1, np.sign(np.linalg.det(u @ vt))]) @ vt
+
+
+def quat_pose(q):
+    """Quaternion [x, y, z, w] (any length) -> the pose rotation the renderer uses. The 3D Pose Editor reads its
+    rotations with this, and OpenPose to 3D Body rounds its fitted pose through it, so both give the same bits."""
+    q = np.asarray(q, dtype=np.float64)
+    return _quat(q / np.linalg.norm(q))
+
+
 def _kabsch(p, q):
     """Rotation r minimising |r p - q| (rows are points, both about the same pivot)."""
     u, _, vt = np.linalg.svd(q.T @ p)
@@ -550,7 +581,10 @@ class Poser:
         p = self.rig.parents[b]
         pr = g[p, :3, :3] if p >= 0 else np.eye(3)
         m = pr @ self.rig.local_r[b]
-        self.pose[b] = m.T @ w @ m @ self.pose[b]
+        # m is a rotation only to float32 precision (the asset's quaternions); m.T as its inverse let the poses
+        # drift away from rotations over the spine iterations (bones up to 1.7 % short). Use the inverse, keep
+        # the pose a rotation.
+        self.pose[b] = _nearest_rot(np.linalg.inv(m) @ w @ m @ self.pose[b])
 
     def aim(self, bone, child, target_dir):
         g = self.g()
@@ -635,6 +669,10 @@ class Poser:
                             ang = math.atan2(np.cross(ch, wh) @ un, ch @ wh)
                             self.rotate_world(U, _axis_angle(un, ang), g)
                     self.aim(L, E, T[c] - T[b])
+        # as a 3D Pose Editor value stores it (a quaternion per bone), so the exported pose renders the same
+        for b in range(self.n):
+            if not np.array_equal(self.pose[b], np.eye(3)):
+                self.pose[b] = quat_pose(_mat_to_quat(self.pose[b]))
         return self.g()
 
 
@@ -929,9 +967,9 @@ DEFAULT_COLORS = "#d6a85f,#4fd0e0,#d050d0,#70d060"
 
 
 def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, tolerance=0.8, device="cpu",
-                     body=DEFAULT_BODY):
+                     body=DEFAULT_BODY, return_state=False):
     """img: HxWx3 uint8 OpenPose picture. body: a BODY_TYPES key. Returns (render HxWx3 float, mask HxW float,
-    info list)."""
+    info list), and with return_state the same scene as a 3D Pose Editor value (dict, see pose3d_editor.py)."""
     H, W = img.shape[:2]
     rig = get_body(body)
     people, palette = decode_openpose(img)
@@ -939,7 +977,7 @@ def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, toler
         raise ValueError("No OpenPose keypoints found. Use a coloured OpenPose/DWPose/AlekPet picture on black.")
     cols = [hex_rgb(c.strip()) for c in colors.split(",") if c.strip()] or [hex_rgb("#d6a85f")]
     fpx = (H / 2) / math.tan(math.radians(fov) / 2)
-    verts_all, faces_all, infos = [], [], []
+    verts_all, faces_all, infos, people_state, pelvis, feet = [], [], [], [], [], []
     for pi, kp in enumerate(people):
         try:
             T, s, info = lift(kp, rig, tolerance=tolerance)
@@ -956,6 +994,15 @@ def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, toler
         poser = Poser(rig)
         g = poser.fit(W_T)
         v = rig.skin(g)
+        if return_state:
+            # Poser.pose is applied after the bind-local rotation, as the editor's "rotations"; the twist bones are
+            # left as they are here (no procedural twist), so the editor must not add it ("procedural": False)
+            rots = {rig.names[b]: _mat_to_quat(poser.pose[b]) for b in range(len(rig.names))
+                    if not np.array_equal(poser.pose[b], np.eye(3))}
+            people_state.append({"body": body, "rotations": rots, "root_t": [float(x) for x in poser.root_t],
+                                 "procedural": False})
+            pelvis.append(g[rig.idx["root"], :3, 3])
+            feet.append(min(g[rig.idx[f], 1, 3] for f in ("l_foot", "r_foot")) - rig.bind[rig.idx["l_foot"], 1, 3])
         faces_all.append(rig.faces + sum(len(x) for x in verts_all))
         verts_all.append(v)
         info.update(palette=palette, color=cols[pi % len(cols)])
@@ -968,7 +1015,15 @@ def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, toler
     img_t, fid = render(np.concatenate(verts_all), np.concatenate(faces_all), cam, H, W, outline_px=outline_px,
                         device=device, face_body=face_body, body_rgbs=[i["color"] for i in ok_infos])
     mask = ((fid >= 0) & (fid < len(face_body))).float()
-    return img_t, mask, infos
+    if not return_state:
+        return img_t, mask, infos
+    # The camera of this render. The target is on its view axis at the bodies' depth, so orbiting in the editor
+    # turns about the bodies; the view direction is the same (0, 0, -1).
+    depth = max(0.5, -float(np.mean([p[2] for p in pelvis])))
+    cam_state = {"pos": [0.0, 0.0, 0.0], "target": [0.0, 0.0, -depth], "fov": float(fov)}
+    state = {"version": 1, "width": W, "height": H, "camera": cam_state, "home_camera": dict(cam_state),
+             "floor_y": float(min(feet)), "people": people_state}
+    return img_t, mask, infos, state
 
 
 # ---------------------------------------------------------------------------
@@ -1001,20 +1056,23 @@ class KludgeOpenPoseTo3DBody:
                                                         "(Pose Editor presets of the same name match)."}),
         }}
 
-    RETURN_TYPES = ("IMAGE", "MASK")
-    RETURN_NAMES = ("image", "mask")
+    RETURN_TYPES = ("IMAGE", "MASK", "STRING")
+    RETURN_NAMES = ("image", "mask", "pose3d")
+    OUTPUT_TOOLTIPS = ("The 3D body picture.", "The bodies' mask.",
+                       "The fitted pose, body and camera as a 3D Pose Editor value: connect it to the editor's "
+                       "pose3d_in to fix limbs in 3D. For a batch, the first picture's.")
     FUNCTION = "run"
     CATEGORY = "kludge"
     DESCRIPTION = ("Reads the joints of an OpenPose picture, guesses their depth from how short each bone is drawn, "
                    "poses the MHR body and renders it like the toyxyz 3D Pose Editor (shaded mesh on black, 4 px "
-                   "complementary outline). Needs ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler "
-                   "installed for the MHR mesh file.")
+                   "complementary outline). The pose3d output carries the fitted pose to the 3D Pose Editor. Needs "
+                   "ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler installed for the MHR mesh file.")
 
     def run(self, openpose, body_colors, outline_px, fov, proportion_tolerance, body_type=DEFAULT_BODY):
-        outs, masks = [], []
+        outs, masks, states = [], [], []
         for img in openpose:
             arr = (img[..., :3].clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
-            out, mask, _ = openpose_to_body(arr, colors=body_colors, outline_px=outline_px, fov=fov,
-                                            tolerance=proportion_tolerance, body=body_type)
-            outs.append(out); masks.append(mask)
-        return (torch.stack(outs), torch.stack(masks))
+            out, mask, _, state = openpose_to_body(arr, colors=body_colors, outline_px=outline_px, fov=fov,
+                                                   tolerance=proportion_tolerance, body=body_type, return_state=True)
+            outs.append(out); masks.append(mask); states.append(state)
+        return (torch.stack(outs), torch.stack(masks), json.dumps(states[0]))

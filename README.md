@@ -162,7 +162,10 @@ at rest. Runs on the CPU, 1–2 s per picture. Needs the body mesh from ComfyUI_
 ComfyUI_RS_MultiCharacter_Sampler installed next to this pack (read at run time, not included here).
 On synthetic poses the bone directions came out 18° off on average (30° if the pose is left flat), and
 with the LLLite at strength 1 on Anima 2B, 6 of 6 pictures followed the pose against 2 of 6 with the
-OpenPose picture fed directly.
+OpenPose picture fed directly. The `pose3d` output is the fitted scene (bone rotations, body, camera) as a 3D Pose
+Editor value: connect it to that node's `pose3d_in` to fix in 3D what the 2D picture got wrong (an arm that should
+point away, not toward the camera) and render from there. The 3D Pose Editor renders this value to the same pixels
+as this node. For a batch of pictures it carries the first one's.
 
 **3D Pose Editor** (`KludgePose3DEditor`) — pose the 3D body itself, in the node, and render it for toyxyz's Anima
 3D pose LLLite. Nothing is guessed from a 2D picture: whether an arm points toward or away from the camera, a lean
@@ -175,7 +178,15 @@ The view keeps the `width` × `height` aspect and shows exactly the output frame
 view. Bone rotations, body offsets and the camera are kept as JSON in the node's `pose3d` value (saved with the
 workflow; an API prompt renders the same picture), and the server draws the `image` with the lights and outline of
 OpenPose to 3D Body, plus the body `mask` and an `openpose` picture of the projected joints. A person given in the
-JSON only as 3D joint positions (`keypoints`) is fitted to the body instead. Fingers stay at rest. Uses three.js
+JSON only as 3D joint positions (`keypoints`) is fitted to the body instead. Fingers stay at rest.
+The optional `pose3d_in` input takes a pose to start from, such as OpenPose to 3D Body's `pose3d`. While the editor
+follows the input (a green line above the view says so) each run renders the input at its own picture size, the
+picture OpenPose to 3D Body made, and loads it into the view, with `width` and `height` set to the input's size and
+Reset view going to the input's camera. Turning a joint, moving a person or the camera, or any other edit switches
+to your own pose (an orange line): later runs render the editor's pose and ignore the input, and the workflow saves
+which of the two it is. The Follow input button goes back: the view shows the last input at once (after a run in
+this session; otherwise from the next run). People from OpenPose to 3D Body keep their twist bones as that node
+posed them, so the view and the picture match it exactly. Uses three.js
 in the browser (bundled in `web/vendor/three`) and needs the body mesh from ComfyUI_toyxyz_test_nodes or
 ComfyUI_RS_MultiCharacter_Sampler, like OpenPose to 3D Body. The control picture always shows the pose as set,
 but the LLLite follows depth only partly: on Anima 2B at strength 1 (2 seeds each) an arm pointing at the camera
