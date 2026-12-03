@@ -37,12 +37,39 @@ UNSUPPORTED_SAMPLERS = {f"sample_dpmpp_{s}" for s in ("2m_sde", "2m_sde_gpu", "2
 LOWRES_KEY = "kludge_spd_lowres"
 
 
+INT8_CHUNK = 4096  # rows per chunk: quantizing / reading back never makes a full-size fp32 temporary
+INT8_KEEP = 2  # newest features kept as they are (the last two carry most of the forecast weight)
+
+
+class _Int8:
+    """A stored feature as int8 with one absmax scale per channel (last dim). Per-token scales are 3-5x
+    worse: a few channels hold much larger values than the rest."""
+
+    def __init__(self, t):
+        self.shape, self.dtype, self.device = t.shape, t.dtype, t.device
+        r = t.reshape(-1, t.shape[-1])
+        amax = torch.zeros(1, r.shape[1], dtype=torch.float32, device=r.device)
+        for i in range(0, r.shape[0], INT8_CHUNK):
+            torch.maximum(amax, r[i:i + INT8_CHUNK].abs().amax(0, keepdim=True).float(), out=amax)
+        self.s = amax.clamp_min(1e-12) / 127.0
+        self.q = torch.empty(r.shape, dtype=torch.int8, device=r.device)
+        for i in range(0, r.shape[0], INT8_CHUNK):
+            self.q[i:i + INT8_CHUNK] = (r[i:i + INT8_CHUNK].float() / self.s).round_().clamp_(-127, 127).to(torch.int8)
+
+    def add_to(self, out, alpha):
+        """out (rows x channels, fp32) += alpha * this feature"""
+        for i in range(0, self.q.shape[0], INT8_CHUNK):
+            out[i:i + INT8_CHUNK].add_(self.q[i:i + INT8_CHUNK].float() * self.s, alpha=alpha)
+
+
 class _Forecaster:
     """Ridge regression on Chebyshev T_0..T_m of the step index, blended with a Taylor step by `blend`.
-    The prediction is a weighted sum of the stored features, so no fp32 copy of the history is made."""
+    The prediction is a weighted sum of the stored features, so no fp32 copy of the history is made.
+    With `int8` all but the newest INT8_KEEP features are stored as _Int8 (about half the memory)."""
 
-    def __init__(self, degree, lam, blend, total, history):
+    def __init__(self, degree, lam, blend, total, history, int8=False):
         self.degree, self.lam, self.blend, self.total, self.history = degree, lam, blend, total, history
+        self.int8 = int8
         self.t, self.h = [], []
 
     def update(self, t, h):
@@ -50,6 +77,12 @@ class _Forecaster:
         self.h.append(h)
         if len(self.t) > self.history:
             del self.t[0], self.h[0]
+        i = len(self.h) - 1 - INT8_KEEP
+        if self.int8 and i >= 0 and isinstance(self.h[i], torch.Tensor):
+            # called from the model wrapper: on MiniMax H3 that is inside the memory compiler's region, whose
+            # pool memory is reused by the next call
+            with pause_malloc_graph():
+                self.h[i] = _Int8(self.h[i])
 
     def ready(self):
         return len(self.t) >= max(2, self.degree + 2)
@@ -73,10 +106,15 @@ class _Forecaster:
             taylor = torch.zeros_like(c)
             taylor[-1], taylor[-2] = 1 + k, -k
             c = (1 - self.blend) * taylor + self.blend * c
-        out = torch.zeros(self.h[0].shape, dtype=torch.float32, device=self.h[0].device)
+        newest = self.h[-1]  # always a tensor
+        out = torch.zeros(newest.shape, dtype=torch.float32, device=newest.device)
+        rows = out.view(-1, out.shape[-1])
         for ck, hk in zip(c.tolist(), self.h):
-            out.add_(hk, alpha=ck)
-        return out.to(self.h[0].dtype)
+            if isinstance(hk, _Int8):
+                hk.add_to(rows, ck)
+            else:
+                out.add_(hk, alpha=ck)
+        return out.to(newest.dtype)
 
 
 class _Run:
@@ -123,7 +161,7 @@ class _Run:
         if f is None:
             cfg = self.cfg
             f = self.forecasters[key] = _Forecaster(cfg["cheby_degree"], cfg["ridge_lambda"], cfg["blend_w"],
-                                                    self.steps, cfg["history_size"])
+                                                    self.steps, cfg["history_size"], cfg["history_dtype"] == "int8")
         return f
 
 
@@ -358,6 +396,12 @@ class KludgeAnimaSpectrum:
             "ridge_lambda": ("FLOAT", {"default": 0.1, "min": 0.0, "max": 10.0, "step": 0.01}),
             "history_size": ("INT", {"default": 100, "min": 3, "max": 1000,
                                      "tooltip": "Full-call features kept per sampler call (VRAM)."}),
+        }, "optional": {
+            # optional so API prompts and workflows saved before it was added still validate
+            "history_dtype": (["bf16", "int8"], {"default": "bf16",
+                              "tooltip": "How the kept features are stored. int8 (per-channel scale, newest two kept "
+                                         "as they are) takes about half the VRAM; the forecast changes by about as "
+                                         "much as bf16 rounding. Worth it on large videos (MiniMax H3 1344x768)."}),
         }}
 
     RETURN_TYPES = ("MODEL",)
@@ -368,7 +412,8 @@ class KludgeAnimaSpectrum:
                    "For Anima, MOSS-Image and MiniMax H3 models.")
     EXPERIMENTAL = True
 
-    def patch(self, model, **cfg):
+    def patch(self, model, history_dtype="bf16", **cfg):
+        cfg["history_dtype"] = history_dtype
         if cfg["history_size"] < cfg["cheby_degree"] + 2:
             raise ValueError("history_size must be at least cheby_degree + 2")
         dit = model.get_model_object("diffusion_model")

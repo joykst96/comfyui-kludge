@@ -37,6 +37,10 @@ sync. Defaults match ComfyUI-Spectrum-KSampler (30 steps: 17 full model calls, 1
 Use er_sde, euler, euler_ancestral, dpmpp_2m, uni_pc or heun; it switches itself off for the
 dpmpp_2m/3m SDE samplers, which get color blotches with Spectrum. Keeps the full-call features in
 VRAM: about +0.5 GB at 1024² and +1.2 GB at 1536² (batch 1; `history_size` 8 halves it).
+`history_dtype` int8 stores all but the newest two features as int8 (per-channel scale): about half
+that memory, at the same speed, with no visible change (composition, hands and text stay). It matters
+most on MiniMax H3 (1344x768 5 s: sampler peak 5.7 → 4.0 GB, 2.9 GB together with `history_size` 6);
+Anima saves about 0.2 GB at 1024² and 0.5 GB at 1536², MOSS-Image 0.25 GB at 1024². Default bf16.
 Plain Spectrum only: the original's mod guidance, SEA scheduling and CFG corrections are not included.
 Also takes MOSS-Image models (SFT, Base, with the edit and control LoRAs): 25 steps run 15 full
 steps and 10 predicted, about 35% faster with the same composition and text. A small text block can

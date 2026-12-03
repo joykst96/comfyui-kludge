@@ -154,6 +154,23 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   1344x768 5 s; up to 14 are kept at 20 steps. Measured peak: +1.0 GB (2 s), +2.2 GB (5 s).
   The model is larger than a 16 GB card and streamed by dynamic VRAM, so that memory is taken from
   the weights; lower `history_size` if steps slow down.
+- `history_dtype` int8 (added 2026-12-03): `_Int8` keeps one absmax scale per channel; the newest
+  `INT8_KEEP` (2) features stay bf16 because they carry weights around +1.3 and −0.25..−0.6. Offline
+  on dumped H3 features the forecast moves by about 1e-3 (bf16 rounding is 1.6e-3); per-token scales
+  were 3-5x worse (outlier channels), keeping only the newest one bf16 was 2-4x worse, int8 step
+  differences gained nothing. 1344x768 5 s: sampler peak 5,673 → 3,951 MB, same speed.
+  The quantizing happens in `_Forecaster.update`, called from the model wrapper; H3 runs the
+  DIFFUSION_MODEL wrappers inside the memory compiler's region (`malloc_graph_begin/end` in
+  `MiniMaxH3Model.forward`), so it must stay under `pause_malloc_graph` (a test without it reported a
+  false 912 MB peak: pool memory is not counted and is reused by the next call).
+  H3 latents move by rel ~0.13 from any small change to a predicted step (1e-3 random noise does the
+  same), so judge forecast changes by native-size motion crops, not latent PSNR.
+  Check: bf16 output bit-identical to before; int8 on H3 t2v 864x480 bit-identical to the test node
+  (`output\h3_accel\nodes\h3test\histq.py` mode `plain:i8:col:2`). Done 2026-12-03 together with
+  Anima (8 images, 1024² and 1536²) and MOSS-Image SFT (8 images) through
+  `output\spectrum_int8\run.py`: bf16 bit-identical to the committed code (run with the change stashed),
+  int8 25-32 dB from bf16 with the same composition, hands and text; peak allocation Anima 953 → 729 MB
+  (1024²), 2,100 → 1,596 MB (1536²), MOSS 836 → 592 MB.
 - Measured (fl2va int8, t2v, 864x480, res_multistep, simple, 20 steps): 2 s 28.7 → 18.9 s, 5 s
   69.5 → 50.1 s. Video keeps composition and motion (23-27 dB), audio waveform correlation with the
   unpatched run 0.98.
