@@ -9,15 +9,26 @@ import { api } from "../../scripts/api.js";
 const NODE = "KludgePoseEditor";
 const WIDGET_TYPE = "KLUDGE_POSE";
 
-// Keep in step with pose_editor.py (COLORS, LIMBS, TEMPLATE).
+// Keep in step with pose_editor.py (COLORS, LIMBS, BODIES).
 const COLORS = [[255, 0, 0], [255, 85, 0], [255, 170, 0], [255, 255, 0], [170, 255, 0], [85, 255, 0], [0, 255, 0],
   [0, 255, 85], [0, 255, 170], [0, 255, 255], [0, 170, 255], [0, 85, 255], [0, 0, 255], [85, 0, 255],
   [170, 0, 255], [255, 0, 255], [255, 0, 170], [255, 0, 85]];
 const LIMBS = [[1, 2], [1, 5], [2, 3], [3, 4], [5, 6], [6, 7], [1, 8], [8, 9], [9, 10], [1, 11], [11, 12], [12, 13],
   [1, 0], [0, 14], [14, 16], [0, 15], [15, 17]];
-const TEMPLATE = [[0.0, 0.065], [0.0, 0.145], [-0.085, 0.145], [-0.11, 0.28], [-0.125, 0.4], [0.085, 0.145],
-  [0.11, 0.28], [0.125, 0.4], [-0.055, 0.43], [-0.06, 0.62], [-0.065, 0.9], [0.055, 0.43],
-  [0.06, 0.62], [0.065, 0.9], [-0.02, 0.045], [0.02, 0.045], [-0.045, 0.055], [0.045, 0.055]];
+// Body presets (see BODIES in pose_editor.py): x from the center line, y from the head top, unit = body height.
+const BODIES = {
+  female: [[0.0, 0.079], [0.0, 0.165], [-0.104, 0.178], [-0.15, 0.319], [-0.172, 0.474], [0.104, 0.178],
+    [0.15, 0.319], [0.172, 0.474], [-0.048, 0.475], [-0.077, 0.717], [-0.106, 0.958], [0.048, 0.475],
+    [0.077, 0.717], [0.106, 0.958], [-0.018, 0.059], [0.018, 0.059], [-0.044, 0.075], [0.044, 0.075]],
+  male: [[0.0, 0.079], [0.0, 0.159], [-0.125, 0.173], [-0.168, 0.322], [-0.187, 0.478], [0.125, 0.173],
+    [0.168, 0.322], [0.187, 0.478], [-0.046, 0.471], [-0.075, 0.715], [-0.105, 0.958], [0.046, 0.471],
+    [0.075, 0.715], [0.105, 0.958], [-0.017, 0.061], [0.017, 0.061], [-0.041, 0.075], [0.041, 0.075]],
+  child: [[0.0, 0.13], [0.0, 0.215], [-0.08, 0.227], [-0.116, 0.352], [-0.133, 0.471], [0.08, 0.227],
+    [0.116, 0.352], [0.133, 0.471], [-0.044, 0.502], [-0.07, 0.715], [-0.096, 0.936], [0.044, 0.502],
+    [0.07, 0.715], [0.096, 0.936], [-0.028, 0.11], [0.028, 0.11], [-0.065, 0.125], [0.065, 0.125]],
+};
+const BODY_LABELS = { female: "Female", male: "Male", child: "Child" };
+const DEFAULT_BODY = "female";
 const JOINT_NAMES = ["nose", "neck", "right shoulder", "right elbow", "right wrist", "left shoulder", "left elbow",
   "left wrist", "right hip", "right knee", "right ankle", "left hip", "left knee", "left ankle", "right eye",
   "left eye", "right ear", "left ear"];
@@ -26,14 +37,16 @@ const UNDO_LIMIT = 100;
 const r1 = (v) => Math.round(v * 10) / 10;
 const rgb = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
-function templatePerson(W, H, cx = W / 2) {
+function templatePerson(W, H, body = DEFAULT_BODY, cx = W / 2) {
   const h = Math.min(0.85 * H, 2.2 * W);
   const top = (H - h) / 2;
-  return TEMPLATE.map(([x, y]) => [r1(cx + x * h), r1(top + y * h), 1]);
+  return (BODIES[body] ?? BODIES[DEFAULT_BODY]).map(([x, y]) => [r1(cx + x * h), r1(top + y * h), 1]);
 }
 
 function defaultPose(W = 512, H = 768) {
-  return { width: W, height: H, people: [templatePerson(W, H)], background: null, background_opacity: 0.5 };
+  return {
+    width: W, height: H, people: [templatePerson(W, H)], body: DEFAULT_BODY, background: null, background_opacity: 0.5,
+  };
 }
 
 // Same mapping as fit_point in pose_editor.py: uniform scale, centered.
@@ -82,13 +95,21 @@ class PoseEditor {
       bar.append(b);
       return b;
     };
-    button("+ Person", "Add a person", () => this.addPerson());
+    this.bodySelect = el("select", { title: "Body preset for + Person and Reset" }, { ...btnStyle, padding: "1px 2px" });
+    for (const [k, label] of Object.entries(BODY_LABELS)) this.bodySelect.append(el("option", { value: k, textContent: label }));
+    this.bodySelect.addEventListener("pointerdown", (e) => e.stopPropagation());
+    this.bodySelect.addEventListener("change", () => {
+      this.state.body = this.bodySelect.value;
+      this.changed();
+    });
+    bar.append(this.bodySelect);
+    button("+ Person", "Add a person with the chosen body preset", () => this.addPerson());
     button("− Person", "Remove the selected person", () => this.removePerson());
     button("Bigger", "Scale the selected person up around the neck", () => this.scalePerson(1.1));
     button("Smaller", "Scale the selected person down around the neck", () => this.scalePerson(1 / 1.1));
     this.undoBtn = button("Undo", "Undo", () => this.undo());
     this.redoBtn = button("Redo", "Redo", () => this.redo());
-    button("Reset", "One default person (undo brings the old pose back)", () => this.reset());
+    button("Reset", "One person with the chosen body preset (undo brings the old pose back)", () => this.reset());
     button("Background…", "Load a picture to trace over (editor only, not in the output)", () => this.fileInput.click());
     this.sizeBtn = button("Fit size", "Set width and height to the background picture's size", () => this.sizeFromBackground());
     this.clearBgBtn = button("No BG", "Remove the background picture", () => this.setBackground(null));
@@ -177,6 +198,7 @@ class PoseEditor {
         const q = p?.[k];
         return Array.isArray(q) && q.length >= 2 ? [Number(q[0]), Number(q[1]), q.length > 2 ? (q[2] ? 1 : 0) : 1] : null;
       })) : [],
+      body: BODIES[s.body] ? s.body : DEFAULT_BODY,
       background: s.background ?? null,
       background_opacity: s.background_opacity ?? 0.5,
     };
@@ -233,7 +255,7 @@ class PoseEditor {
     this.pushUndo();
     const { width: W, height: H } = this.state;
     const n = this.state.people.length;
-    this.state.people.push(templatePerson(W, H, NEW_PERSON_X[n % NEW_PERSON_X.length] * W));
+    this.state.people.push(templatePerson(W, H, this.state.body, NEW_PERSON_X[n % NEW_PERSON_X.length] * W));
     this.selected = n;
     this.changed();
   }
@@ -260,7 +282,7 @@ class PoseEditor {
   reset() {
     this.syncSize();
     this.pushUndo();
-    this.state.people = [templatePerson(this.state.width, this.state.height)];
+    this.state.people = [templatePerson(this.state.width, this.state.height, this.state.body)];
     this.selected = 0;
     this.changed();
   }
@@ -538,6 +560,7 @@ class PoseEditor {
     const hasBg = !!this.state.background;
     this.sizeBtn.style.display = this.clearBgBtn.style.display = this.opacity.style.display = hasBg ? "" : "none";
     this.opacity.value = String(this.state.background_opacity ?? 0.5);
+    this.bodySelect.value = this.state.body ?? DEFAULT_BODY;
     if (!this.info.textContent.startsWith("Background") || !hasBg) {
       const hv = this.hover ? `${JOINT_NAMES[this.hover[1]]} (person ${this.hover[0] + 1}) · ` : "";
       this.info.textContent = `${hv}${W}×${H}, ${this.state.people.length} people · drag a joint · drag a bone `

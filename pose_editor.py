@@ -7,6 +7,7 @@ nothing is uploaded for the pose and an API prompt gives the same picture as the
 Pose JSON:
   {"width": W, "height": H,                 # canvas size the coordinates refer to
    "people": [[[x, y, v] or null, ...18], ...],  # pixels; v = 0 hides a joint (kept for the editor)
+   "body": "female" | "male" | "child",      # editor only: the preset for + Person and Reset
    "background": {"filename", "subfolder", "type"} or null,   # editor only, not drawn
    "background_opacity": 0..1}              # editor only
 If the `width` / `height` widgets differ from the JSON's size, the pose is scaled uniformly to fit and centered
@@ -32,22 +33,35 @@ COLORS = [(255, 0, 0), (255, 85, 0), (255, 170, 0), (255, 255, 0), (170, 255, 0)
 LIMBS = [(1, 2), (1, 5), (2, 3), (3, 4), (5, 6), (6, 7), (1, 8), (8, 9), (9, 10), (1, 11), (11, 12), (12, 13),
          (1, 0), (0, 14), (14, 16), (0, 15), (15, 17)]
 
-# Default person: x relative to the body's center line, y from the top, both in units of the body's height
-# (nose to ankle is 0.835). Keep in step with TEMPLATE in web/pose_editor.js.
-TEMPLATE = [(0.0, 0.065), (0.0, 0.145), (-0.085, 0.145), (-0.11, 0.28), (-0.125, 0.4), (0.085, 0.145),
-            (0.11, 0.28), (0.125, 0.4), (-0.055, 0.43), (-0.06, 0.62), (-0.065, 0.9), (0.055, 0.43),
-            (0.06, 0.62), (0.065, 0.9), (-0.02, 0.045), (0.02, 0.045), (-0.045, 0.055), (0.045, 0.055)]
+# Body presets for new people: x from the body's center line, y down from the top of the head, both in units
+# of the body's height (head top to sole). "female" is the MHR body that OpenPose to 3D Body poses, seen from the
+# front (bone lengths at their full 3D length, arms hanging instead of its A-pose), so it lifts to a straight,
+# unrotated body. "male": wider shoulders, longer arms, smaller head. "child": about 5 heads tall, short limbs.
+# Keep in step with BODIES in web/pose_editor.js.
+BODIES = {
+    "female": [(0.0, 0.079), (0.0, 0.165), (-0.104, 0.178), (-0.15, 0.319), (-0.172, 0.474), (0.104, 0.178),
+               (0.15, 0.319), (0.172, 0.474), (-0.048, 0.475), (-0.077, 0.717), (-0.106, 0.958), (0.048, 0.475),
+               (0.077, 0.717), (0.106, 0.958), (-0.018, 0.059), (0.018, 0.059), (-0.044, 0.075), (0.044, 0.075)],
+    "male": [(0.0, 0.079), (0.0, 0.159), (-0.125, 0.173), (-0.168, 0.322), (-0.187, 0.478), (0.125, 0.173),
+             (0.168, 0.322), (0.187, 0.478), (-0.046, 0.471), (-0.075, 0.715), (-0.105, 0.958), (0.046, 0.471),
+             (0.075, 0.715), (0.105, 0.958), (-0.017, 0.061), (0.017, 0.061), (-0.041, 0.075), (0.041, 0.075)],
+    "child": [(0.0, 0.13), (0.0, 0.215), (-0.08, 0.227), (-0.116, 0.352), (-0.133, 0.471), (0.08, 0.227),
+              (0.116, 0.352), (0.133, 0.471), (-0.044, 0.502), (-0.07, 0.715), (-0.096, 0.936), (0.044, 0.502),
+              (0.07, 0.715), (0.096, 0.936), (-0.028, 0.11), (0.028, 0.11), (-0.065, 0.125), (0.065, 0.125)],
+}
+DEFAULT_BODY = "female"
 
 
-def template_person(W, H):
-    """The default person centered on a W x H canvas, 85% of the height (or what the width allows)."""
+def template_person(W, H, body=DEFAULT_BODY, cx=None):
+    """A preset person standing on a W x H canvas, 85% of the height (or what the width allows)."""
     h = min(0.85 * H, 2.2 * W)
     top = (H - h) / 2
-    return [[round(W / 2 + x * h, 1), round(top + y * h, 1), 1] for x, y in TEMPLATE]
+    cx = W / 2 if cx is None else cx
+    return [[round(cx + x * h, 1), round(top + y * h, 1), 1] for x, y in BODIES.get(body, BODIES[DEFAULT_BODY])]
 
 
 def default_pose(W=512, H=768):
-    return {"width": W, "height": H, "people": [template_person(W, H)], "background": None,
+    return {"width": W, "height": H, "people": [template_person(W, H)], "body": DEFAULT_BODY, "background": None,
             "background_opacity": 0.5}
 
 
