@@ -2,8 +2,8 @@
 
 This pack's own code (MIT), written from scratch. The idea of a browser 3D pose editor for ControlNet comes from
 ZhUyU1997/open-pose-editor (MIT); no code or asset of it is used here. The front end is `web/pose3d_editor.js`
-(three.js, vendored in `web/vendor/three/`, MIT). The body is the MHR mesh `pose3d.py` already reads from an
-installed ComfyUI_toyxyz_test_nodes / ComfyUI_RS_MultiCharacter_Sampler (Meta, Apache-2.0).
+(three.js, vendored in `web/vendor/three/`, MIT). The body is the MHR mesh `pose3d.py` already reads (Meta, Apache-2.0;
+models/mhr, built by tools/make_mhr_assets.py).
 
 The editor poses the same rig the renderer uses, so the picture is what the editor shows. The widget value is JSON:
   {"version": 1, "width": W, "height": H,
@@ -249,8 +249,7 @@ class KludgePose3DEditor:
     DESCRIPTION = ("Pose the MHR body in 3D inside the node (click a joint and turn the rings, orbit the camera) and "
                    "render it like the toyxyz 3D Pose Editor: shaded mesh on black with a 4 px complementary "
                    "outline, for the Anima 3D pose LLLite. Also outputs the body mask and the matching OpenPose "
-                   "picture. Needs ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler installed for "
-                   "the MHR mesh file.")
+                   "picture. Needs the MHR body files in models/mhr (see the pack's README).")
 
     def run(self, width, height, body_colors, outline_px, pose3d, pose3d_in=None):
         text, W, H = pose3d, width, height

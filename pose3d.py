@@ -1,9 +1,9 @@
 """OpenPose image -> posed 3D body render for the Anima 3D pose LLLite.
 
-The body is the MHR (Momentum Human Rig, Meta, Apache-2.0) LOD1 mesh that the
-3D pose editors ship. This file contains no mesh data: it reads the asset from an
-installed ComfyUI_toyxyz_test_nodes (or ComfyUI_RS_MultiCharacter_Sampler) at run time.
-Skinning, OpenPose decoding, 2D->3D lifting, rasterizing and shading are written
+The body is the MHR (Momentum Human Rig, Meta, Apache-2.0) LOD1 mesh. This file contains no mesh data: it reads
+models/mhr/mhr_body.json.gz, which tools/make_mhr_assets.py builds from Meta's release zips. An installed
+ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler (whose editors ship the same mesh) is used instead
+when that file is missing. Skinning, OpenPose decoding, 2D->3D lifting, rasterizing and shading are written
 here from scratch (MIT).
 """
 import colorsys
@@ -22,7 +22,21 @@ import torch
 # MHR asset
 
 _NODES = Path(__file__).resolve().parent.parent
-ASSET_CANDIDATES = [
+ASSET_FILE = "mhr_body.json.gz"
+
+
+def _model_dirs():
+    """ComfyUI's models/mhr folders (extra_model_paths.yaml can add more under the key `mhr`)."""
+    try:
+        import folder_paths
+    except Exception:  # imported outside ComfyUI (tests)
+        return [_NODES.parent / "models" / "mhr"]
+    if "mhr" not in folder_paths.folder_names_and_paths:
+        folder_paths.add_model_folder_path("mhr", str(Path(folder_paths.models_dir) / "mhr"))
+    return [Path(p) for p in folder_paths.get_folder_paths("mhr")]
+
+
+ASSET_CANDIDATES = [d / ASSET_FILE for d in _model_dirs()] + [
     _NODES / "ComfyUI_toyxyz_test_nodes" / "web" / "vendor" / "pose3d" / "mhr_female.json.gz",
     _NODES / "ComfyUI_RS_MultiCharacter_Sampler" / "web" / "pose3d" / "mhr-body.json.gz",
 ]
@@ -67,9 +81,10 @@ class Rig:
     def __init__(self, path=None):
         path = Path(path) if path else next((p for p in ASSET_CANDIDATES if p.is_file()), None)
         if path is None:
-            raise FileNotFoundError("MHR body asset not found. Install ComfyUI_toyxyz_test_nodes or "
-                                    "ComfyUI_RS_MultiCharacter_Sampler (looked for: "
-                                    + ", ".join(str(p) for p in ASSET_CANDIDATES) + ")")
+            raise FileNotFoundError("MHR body file not found. Put mhr-assets-v1-common.zip and mhr-assets-v1-lod1.zip "
+                                    "from https://github.com/facebookresearch/MHR/releases/tag/v1.2.2 in models/mhr "
+                                    "and run comfyui-kludge/tools/make_mhr_assets.py on that folder (see README). "
+                                    "Looked for: " + ", ".join(str(p) for p in ASSET_CANDIDATES))
         with gzip.open(path, "rt") as f:
             d = json.load(f)
         self.path = path
@@ -158,7 +173,7 @@ BODY_TYPES = {
         coef=[-2.113, 1.071, 0.225, -2.005, -2.271, 1.141, 0.852, -0.198, -0.848, 0.721,
               0.067, 1.115, 0.714, -0.001, 0.685, 0.098, 0.07, 0.777, 0.017, 0.033],
         bones=dict(clav=(0.88, 0.95))),
-    "female_mhr": dict(coef=None, bones=None),  # the mesh file as shipped (default before body_type existed)
+    "mhr": dict(coef=[0.0] * 20, bones=None),  # MHR's neutral body (all identity coefficients 0)
     "male": dict(
         coef=[-1.4, -1.6, 0.155, -0.087, 0.045, -0.055, -0.099, 0.046, 0.112, 0.179,
               0.017, 0.25, -0.125, -0.059, -0.054, -0.012, -0.066, -0.041, -0.047, 0.01],
@@ -267,7 +282,7 @@ def get_body(body_type=DEFAULT_BODY):
     basis_path = base.path.parent / BASIS_FILE
     if spec["coef"] is not None and not (basis_path.is_file() and (base.shape or {}).get("coefficients")):
         logging.warning("[kludge] OpenPose to 3D Body: body type %r keeps the mesh's own shape (needs %s and a mesh "
-                        "with shape coefficients, as in ComfyUI_toyxyz_test_nodes; found %s). Bone lengths still "
+                        "with shape coefficients, as make_mhr_assets.py writes; found %s). Bone lengths still "
                         "follow the type.", body_type, BASIS_FILE, base.path)
     elif spec["coef"] is not None:
         B = _identity_basis(str(basis_path)).reshape(-1, len(verts), 3)
@@ -1050,8 +1065,7 @@ class KludgeOpenPoseTo3DBody:
                                                           "odd proportions, raise it for poses detected from photos."}),
             "body_type": (list(BODY_TYPES), {"default": DEFAULT_BODY,
                                              "tooltip": "female: slim (flat belly, narrow waist and shoulders). "
-                                                        "female_mhr: the body before this option existed. male: broad "
-                                                        "shoulders. child: about 5 heads tall. The body's bone lengths "
+                                                        "mhr: MHR's neutral body. male: broad shoulders. child: about 5 heads tall. The body's bone lengths "
                                                         "are used to read depth, so pick the one the pose was drawn for "
                                                         "(Pose Editor presets of the same name match)."}),
         }}

@@ -21,6 +21,19 @@ Needs ComfyUI 0.45.0 or newer and no extra Python packages. Either
 - from the Comfy Registry, where the pack is named `kludge`: `comfy node install kludge`, or
 - `git clone https://github.com/joykst96/comfyui-kludge` inside `ComfyUI/custom_nodes`.
 
+OpenPose to 3D Body and 3D Pose Editor also need the MHR body (Meta, Apache-2.0), which is not included. Download
+`mhr-assets-v1-common.zip` and `mhr-assets-v1-lod1.zip` (24 MB) from
+https://github.com/facebookresearch/MHR/releases/tag/v1.2.2 into `ComfyUI/models/mhr`, then run, from the
+ComfyUI_windows_portable folder (or with any Python that has numpy):
+
+```
+python_embeded\python.exe ComfyUI\custom_nodes\comfyui-kludge\tools\make_mhr_assets.py ComfyUI\models\mhr
+```
+
+It checks the zips' sha256 and writes `mhr_body.json.gz`, `mhr_identity45.bin.gz`, Meta's `LICENSE.txt` and a
+`NOTICE.txt` into that folder; the zips can be deleted afterwards. Without these files, the mesh of an installed
+ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler is used if there is one.
+
 ## Nodes
 
 **Anima INT8 Quantize** (`KludgeAnimaInt8Quantize`) — quantizes a bf16 Anima model to int8 while
@@ -149,17 +162,16 @@ posed to match and rendered from a camera that puts every joint back on its pixe
 the colors in `body_colors`, one per person. `proportion_tolerance` (0.5–1.0) is how much shorter
 than the body a drawn bone may be before it is treated as pointing toward or away from the camera;
 lower keeps more of a badly proportioned drawing flat. `body_type` picks the body: `female` (the default: slim,
-flat belly, narrow waist and shoulders), `female_mhr` (the mesh file as shipped, the default before this option
-existed; broader and rounder), `male` (broad shoulders) or `child` (about five heads tall). The shapes are MHR's
+flat belly, narrow waist and shoulders), `mhr` (MHR's neutral body, all shape coefficients 0), `male` (broad
+shoulders) or `child` (about five heads tall). The shapes are MHR's
 own body-shape components and the male and child skeletons have their own bone lengths, which also set how depth
 is read: draw a child with the Child preset and pick `child`, or the pose comes out as a small, tilted adult. The
 Pose Editor presets of the same name lift to a straight body. On Anima 2B (LLLite strength 1, 2 seeds) the
 pictures follow the body: broader shoulders and thicker arms with `male`, a big head and short legs with `child`;
-clothed adult women change little between `female` and `female_mhr`. A child with straight arms overhead came out
+clothed adult women change little between `female` and the broader, rounder body it replaced as the default. A child with straight arms overhead came out
 with hands behind the head on the child body (0 of 2, 2 of 2 on the adult body). Leaning toward the camera is the guess when the
 picture cannot tell (a 2D pose does not say which way a bone points in depth); hands and fingers stay
-at rest. Runs on the CPU, 1–2 s per picture. Needs the body mesh from ComfyUI_toyxyz_test_nodes or
-ComfyUI_RS_MultiCharacter_Sampler installed next to this pack (read at run time, not included here).
+at rest. Runs on the CPU, 1–2 s per picture. Needs the MHR body files in `models/mhr` (see Install).
 On synthetic poses the bone directions came out 18° off on average (30° if the pose is left flat), and
 with the LLLite at strength 1 on Anima 2B, 6 of 6 pictures followed the pose against 2 of 6 with the
 OpenPose picture fed directly. The `pose3d` output is the fitted scene (bone rotations, body, camera) as a 3D Pose
@@ -187,8 +199,7 @@ to your own pose (an orange line): later runs render the editor's pose and ignor
 which of the two it is. The Follow input button goes back: the view shows the last input at once (after a run in
 this session; otherwise from the next run). People from OpenPose to 3D Body keep their twist bones as that node
 posed them, so the view and the picture match it exactly. Uses three.js
-in the browser (bundled in `web/vendor/three`) and needs the body mesh from ComfyUI_toyxyz_test_nodes or
-ComfyUI_RS_MultiCharacter_Sampler, like OpenPose to 3D Body. The control picture always shows the pose as set,
+in the browser (bundled in `web/vendor/three`) and needs the MHR body files, like OpenPose to 3D Body. The control picture always shows the pose as set,
 but the LLLite follows depth only partly: on Anima 2B at strength 1 (2 seeds each) an arm pointing at the camera
 came out 1 of 2 (0 of 2 through OpenPose to 3D Body), hands behind the back 2 of 2 either way, a lean back 0 of 2
 either way.
@@ -208,8 +219,10 @@ Parts follow other projects' code, whose licenses and notices are kept:
   taken from any NegPip implementation.
 - `pose_editor.py`, `web/pose_editor.js`: this pack's own code (MIT), written from scratch without reading other
   pose editors' code.
-- `pose3d.py`: this pack's own code (MIT). It contains no mesh data; the MHR body and its body-shape components (Meta, Apache-2.0)
-  are read from the installed editor pack at run time.
+- `pose3d.py`, `tools/make_mhr_assets.py`: this pack's own code (MIT). They contain no mesh data; the MHR body and its
+  body-shape components (Meta, Apache-2.0) are built from Meta's release by the tool into the models folder, with
+  Meta's license and a notice of the changes, and read from there at run time. The face points (nose, eyes, ears)
+  are set by geometric rules on the mesh in the tool.
 - `pose3d_editor.py`, `web/pose3d_editor.js`: this pack's own code (MIT), written from scratch. The idea of a browser
   3D pose editor comes from open-pose-editor (see Thanks); none of its code or models were used.
   `web/vendor/three/three.bundle.min.mjs` is three.js r187 with its OrbitControls and TransformControls (MIT,
@@ -240,6 +253,8 @@ These projects were referenced while making this pack. Thank you to their author
   for ControlNet that 3D Pose Editor takes its idea from (click a joint, turn it with rings, orbit the camera).
   Its code and models were not used.
 - [three.js](https://threejs.org) by the three.js authors: the 3D view of 3D Pose Editor.
+- [MHR](https://github.com/facebookresearch/MHR) (Momentum Human Rig) by Meta: the body, skeleton and body-shape
+  space of OpenPose to 3D Body and 3D Pose Editor (Apache-2.0, downloaded by the user, see Install).
 - [NegPiP](https://github.com/hako-mikan/sd-webui-negpip) by hako-mikan: the idea behind the NegPip
   node (negative weights on the attention values only). Its code was not read or used.
 - [cd-tuner_negpip-ComfyUI](https://github.com/laksjdjf/cd-tuner_negpip-ComfyUI) by laksjdjf: the first
