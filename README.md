@@ -2,8 +2,9 @@
 
 Makeshift ComfyUI helper nodes, added as needs come up. Category `kludge`.
 Most are for Anima (2B / 2.9B): the nodes named Anima are Anima only. Spectrum also works on
-MOSS-Image and MiniMax H3, and Guider Track Model works with any model. Pose Editor, OpenPose to
-3D Body and 3D Pose Editor make control pictures for toyxyz's Anima 3D pose LLLite.
+MOSS-Image and MiniMax H3, SnapRef Moss Region is for MOSS-Image only, and Guider Track Model works
+with any model. Pose Editor, OpenPose to 3D Body and 3D Pose Editor make control pictures for toyxyz's
+Anima 3D pose LLLite.
 
 This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
@@ -110,6 +111,29 @@ Works on Anima 2.9B (blocks are mapped) and with other LoRAs, 2.9B LoRA Remap an
 included from the SnapRef node: `ref_guidance`, `use_batch` and the picture-picker node. The weights
 are a derivative of Anima (CircleStone non-commercial license) and are not part of this repository.
 
+**SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — MOSS-Image only: one character reference per
+layout box. Needs the [SnapRef Moss](https://github.com/ArcAnima/SnapRef) node pack and its adapter
+(`models/snapref_moss`); this node uses that pack's code for the adapter and the pictures and adds only
+the read. Draw the boxes with Create Bounding Boxes, mark them in MOSS-Image Layout Prompt's
+`character_boxes`, connect its `bboxes` output here, and give each picture the number of its box
+(`box_1` … `box_4`, as in the box preview); `width` / `height` are the ones on Create Bounding Boxes.
+```
+Load Diffusion Model → SnapRef Moss Region → SkipLayerGuidanceDiTSimple → KSampler
+Create Bounding Boxes ─ bboxes ─┘   └ elements → MOSS-Image Layout Prompt → positive
+```
+SnapRef Moss reads all its pictures through one softmax, so two characters blend into one (or the one
+picture goes onto every person in the image). Here each picture is read on its own and only inside its
+box; nothing is read outside the boxes. In a test with two or three characters whose colors were
+swapped (hair, eyes, ribbons, skirt), hair and eye colors stayed with their box in 12 of 12 images,
+where SnapRef Moss gave one character twice or swapped colors in nearly every image. What can still
+mix: small items where boxes overlap (hugging), and small items of small far-apart figures (the model's
+own attention copies them; a mask on the read cannot stop that). Keep `grow` and `feather` at 0 when
+boxes touch: widening them let the neighbour's hair clip in on 3 of 3 seeds. `weight_n` scales one
+picture inside its box (it drops fast: at 0.5 only the hair color of the character was left); `strength`, `fidelity` and `background` work as on SnapRef Moss. Takes the
+place of a SnapRef Moss node on the same model. About +3% sampling time and the same reference memory
+as SnapRef Moss with the same pictures. With one picture and a box over the whole canvas it is
+bit-identical to SnapRef Moss.
+
 **Anima NegPip** (`KludgeAnimaNegPip`) — a negative prompt that works at CFG 1 (Turbo LoRA), where the
 sampler ignores the negative. It sits between the model/positive/negative and the KSampler (MODEL,
 positive and negative in; the same three out) and appends the negative prompt to the positive with
@@ -208,8 +232,9 @@ Update risks and checks for each node: [MAINTENANCE.md](MAINTENANCE.md).
 
 ## License
 
-MIT, Copyright (c) 2026 joykst96 (see LICENSE), except the parts of `snapref.py` derived from SnapRef,
-which are under the Apache License 2.0 (see LICENSE-snapref). Code only; no model weights are included.
+MIT, Copyright (c) 2026 joykst96 (see LICENSE), except the parts of `snapref.py` and
+`snapref_moss_region.py` derived from SnapRef, which are under the Apache License 2.0 (see LICENSE-snapref).
+Code only; no model weights are included.
 Parts follow other projects' code, whose licenses and notices are kept:
 
 - `block_compile.py`: AnimaBlockCompile from anima_lora by Seunghyun Ji (MIT, LICENSE-anima-lora).
@@ -231,6 +256,9 @@ Parts follow other projects' code, whose licenses and notices are kept:
   ComfyUI node of SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref). The file's header lists
   what was taken and what was changed. The SnapRef adapter weights are licensed separately: they are a
   derivative of the CircleStone Model, under the CircleStone Labs Non-Commercial License.
+- `snapref_moss_region.py`: the per-box read follows the read in SnapRef Moss (ArcAnima's SnapRef repository,
+  `comfyui_nodes/snapref_moss`, Apache License 2.0, LICENSE-snapref); the file's header lists what was taken and what
+  was changed. Everything else (adapter, pictures, encoding) is that pack's code, imported at run time, not copied.
 
 ## Thanks
 

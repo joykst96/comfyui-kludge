@@ -8,6 +8,8 @@ Guider Track Model: ComfyUI 0.45.0, comfy-aimdo 0.6.0 (2026-11-18).
 SnapRef: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef node 87bdacd, weights v2a (2026-11-20);
 style mode with SnapRef node 39e6b32, weights v2s PRE1 (2026-11-24); reference cache as in node 68f635b (2026-12-01).
 NegPip: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 (2026-11-29).
+SnapRef Moss Region: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, SnapRef Moss node 24d0564, adapter
+snapref_moss_v1_pre1 (2026-12-05).
 Pose Editor: ComfyUI 0.45.0, frontend 1.58.5 (2026-12-04). OpenPose to 3D Body: ComfyUI 0.45.0, MHR release v1.2.2
 (body files from `tools/make_mhr_assets.py`), LLLite anima_3dpose_outline_7000 (2026-12-04).
 Recheck after updating any of these. The quickest check for each node is listed with it.
@@ -368,6 +370,43 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - Style mode (v2s): same-computation check as above, 47–53 dB for style, style with two pictures and a
     weight, style with strength and style with ref_in_uncond; cs with the v2s file must be bit-identical
     to cs with the v2a file. Speed with Block Compile 7.05 s, the same as cs.
+
+## SnapRef Moss Region — imports another pack's internals; replaces MOSS block forwards per instance
+
+- What it is: the read of SnapRef Moss (https://github.com/ArcAnima/SnapRef, `comfyui_nodes/snapref_moss`) done once
+  per layout box. Everything except the read is that pack's code, imported from `sys.modules` at run time
+  (`_pack()`: module names ending in `snapref_moss.nodes`, `.core.runtime`, `.core.attn`, `.core.lora`, `.core.adapter`,
+  `.core.imaging`). Made against the pack at commit 24d0564 with `snapref_moss_v1_pre1.safetensors`.
+- Relies on the pack's internals, listed in `_NEEDED` (the node checks they exist and names the missing ones):
+  - `nodes`: `adapter_path`, `adapter_files`, `_prepare(model, vae, dm, Picture, background)` -> `Reference`,
+    `Picture`, `matting.status()`.
+  - `core.runtime`: `install(dm)` (its per-instance block patch, which serves the encoding pass under `ENC_KEY`),
+    `Reader(adapter, refs, strength=, uncond_scale=, base_model=)` with `encode(dm, device, dtype, to)` ->
+    `RefCache` (`keys_values(i)`, `rotate_to(f)`, `total`, `nbytes`), `_weights_uuid`, `_bias`, `_lam_on`, `_get_ops`,
+    `adapter.on(device, dtype)`; `_Run(...).rows(B, to)`, `_project_qkv`, `_ref_heads`, `_add_rows`, `model_token`;
+    the block attribute `_srm_index`; the wrapper key `snapref_moss` (removed when a SnapRef Moss node is on the model).
+  - `core.attn.read_additive`, `heads_merge`; `core.lora.add_delta`.
+  - Through the pack: MOSS-Image `Block.forward(x, mod, pe, transformer_options, ref, ref_kv, kv_out, mask)`,
+    `dm.layers`, image tokens first in the sequence, in the latent's row-major order with patch size 1.
+- `_read_forward` is a copy of the pack's `_read_forward` with the read looped over the readers. If the pack changes
+  its read (another increment, another order of operations), port the change here: the one-picture check below
+  catches it as a difference.
+- The block patch wraps the pack's patch per instance (`_kmr_prev`, `_kmr_installed`) and falls through to it when
+  this node's key is not in `transformer_options` or the pack is encoding. Both stay on the model object for the
+  session; they only act on calls that carry their keys.
+- The references' K/V (282–511 MB each at 1024 px pictures) live in the node's reader, not in the pack's shared
+  store, and are dropped with ComfyUI's `unload_all_models` / forced `soft_empty_cache` (Free model, `/free`).
+- Quickest check (`ComfyUI/output/moss_snapref_region/kludge_verify.py` in the author's setup; Base int8 convrot,
+  w4a8 TE, 1024², 28 steps, CFG 4, euler / simple, SLG 22):
+  - one picture, a box over the whole canvas (grow 64): bit-identical to SnapRef Moss (Advanced) with that picture;
+  - `weight_2` 0 bit-identical to the same graph without picture 2;
+  - after `/free` and with a SnapRef Moss node in front (replaced, with a warning): bit-identical to the plain run;
+  - by eye: two characters with swapped colors in two touching boxes keep their hair and eye colors.
+- Results of the first test (2026-12-05): two and three characters, touching, overlapping and small boxes, 3 seeds
+  each; hair and eye colors held in every image, small items mixed where boxes overlap and on small far-apart
+  figures; `grow` 1 + `feather` 3 let a hair clip leak across touching boxes on 3 of 3 seeds. Sampling +3% against
+  SnapRef Moss with the same pictures (0.559 -> 0.578 s per step, two pictures), the same K/V memory.
+- Not tried: Spectrum together with it, SFT, other resolutions than 1024², boxes from another canvas size.
 
 ## NegPip — class-level hook on Anima's text embedding, an attn2_patch in the DiT cross-attention
 
