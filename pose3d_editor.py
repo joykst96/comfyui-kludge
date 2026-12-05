@@ -183,7 +183,8 @@ def project(points, cam, H, W):
     pos = np.asarray(cam["pos"], dtype=np.float64)
     fwd = np.asarray(cam["target"], dtype=np.float64) - pos
     fwd /= np.linalg.norm(fwd)
-    right = np.cross(fwd, [0.0, 1.0, 0.0]); right /= np.linalg.norm(right)
+    right = np.cross(fwd, [0.0, 1.0, 0.0])
+    right /= np.linalg.norm(right)
     up = np.cross(right, fwd)
     rel = np.asarray(points, dtype=np.float64) - pos
     xc, yc, zc = rel @ right, rel @ up, rel @ fwd
@@ -201,7 +202,8 @@ def render_state(text, W, H, colors=DEFAULT_COLORS, outline_px=4.0, device="cpu"
     nv = 0
     for j, p in enumerate(people):
         rig, g, v = pose_person(p)
-        faces_all.append(rig.faces + nv); nv += len(v)
+        faces_all.append(rig.faces + nv)
+        nv += len(v)
         verts_all.append(v)
         face_body.append(np.full(len(rig.faces), j))
         k3 = rig.keypoints3d(g, v)

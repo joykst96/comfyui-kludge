@@ -103,7 +103,8 @@ class Rig:
         self.shape = d.get("shape")   # identity coefficients of this mesh (MHR.identity45.v1), None if absent
         self.landmarks = {}
         for name, lm in (d.get("openpose", {}).get("landmarks", {}) or {}).items():
-            vi = np.array([v[0] for v in lm["vertices"]]); vw = np.array([v[1] for v in lm["vertices"]])
+            vi = np.array([v[0] for v in lm["vertices"]])
+            vw = np.array([v[1] for v in lm["vertices"]])
             self.landmarks[name] = (vi, vw / vw.sum())
         assert all(p < i for i, p in enumerate(self.parents)), "parents must come first"
         self.bind = self.globals_(np.tile(np.eye(3), (n, 1, 1)))
@@ -427,8 +428,10 @@ def render(verts, faces, cam, H, W, body_rgb=(0xd6 / 255, 0xa8 / 255, 0x5f / 255
     F = torch.as_tensor(faces, dtype=torch.int64, device=dev)
     pos = torch.as_tensor(cam["pos"], dtype=torch.float64, device=dev)
     tgt = torch.as_tensor(cam["target"], dtype=torch.float64, device=dev)
-    fwd = tgt - pos; fwd = fwd / fwd.norm()
-    right = torch.linalg.cross(fwd, torch.tensor([0., 1., 0.], dtype=torch.float64, device=dev)); right = right / right.norm()
+    fwd = tgt - pos
+    fwd = fwd / fwd.norm()
+    right = torch.linalg.cross(fwd, torch.tensor([0., 1., 0.], dtype=torch.float64, device=dev))
+    right = right / right.norm()
     up = torch.linalg.cross(right, fwd)
     rel = V - pos
     xc, yc, zc = rel @ right, rel @ up, rel @ fwd
@@ -478,19 +481,22 @@ def render(verts, faces, cam, H, W, body_rgb=(0xd6 / 255, 0xa8 / 255, 0x5f / 255
     n = (vn[F[fi]] * pw[..., None]).sum(1)
     n = n / n.norm(dim=1, keepdim=True)
     p = (V[F[fi]] * pw[..., None]).sum(1)
-    view = pos - p; view = view / view.norm(dim=1, keepdim=True)
+    view = pos - p
+    view = view / view.norm(dim=1, keepdim=True)
     flip = (n * view).sum(1) < 0
     n[flip] = -n[flip]
 
     albedo = torch.as_tensor(np.stack([_srgb_to_linear(c) for c in body_rgbs]), dtype=torch.float64, device=dev)[fb[fi]]
-    L = torch.as_tensor(key_dir, dtype=torch.float64, device=dev); L = L / L.norm()
+    L = torch.as_tensor(key_dir, dtype=torch.float64, device=dev)
+    L = L / L.norm()
     sky = torch.as_tensor(_srgb_to_linear(hex_rgb("c9dcff")), dtype=torch.float64, device=dev)
     ground = torch.as_tensor(_srgb_to_linear(hex_rgb("253044")), dtype=torch.float64, device=dev)
     hemi = 1.7 * (ground + (sky - ground) * (0.5 * n[:, 1:2] + 0.5))
     ndl = (n @ L).clamp(min=0)[:, None]
     diffuse = albedo / math.pi * (hemi + 3.2 * ndl)
     # GGX specular, roughness .38, F0 .04
-    hvec = L[None] + view; hvec = hvec / hvec.norm(dim=1, keepdim=True)
+    hvec = L[None] + view
+    hvec = hvec / hvec.norm(dim=1, keepdim=True)
     ndh = (n * hvec).sum(1).clamp(min=0)[:, None]
     ndv = (n * view).sum(1).clamp(min=1e-4)[:, None]
     a2 = 0.38 ** 4
@@ -512,10 +518,13 @@ def default_camera(H, W):
 
 def _rot_between(a, b):
     """Smallest rotation taking unit vector a to unit vector b."""
-    a = a / np.linalg.norm(a); b = b / np.linalg.norm(b)
-    v = np.cross(a, b); c = float(np.clip(a @ b, -1, 1))
+    a = a / np.linalg.norm(a)
+    b = b / np.linalg.norm(b)
+    v = np.cross(a, b)
+    c = float(np.clip(a @ b, -1, 1))
     if c < -1 + 1e-9:
-        axis = np.cross(a, np.eye(3)[np.argmin(np.abs(a))]); axis /= np.linalg.norm(axis)
+        axis = np.cross(a, np.eye(3)[np.argmin(np.abs(a))])
+        axis /= np.linalg.norm(axis)
         return 2 * np.outer(axis, axis) - np.eye(3)
     k = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
     return np.eye(3) + k + k @ k / (1 + c)
@@ -562,7 +571,8 @@ def _kabsch(p, q):
 def _basis(x, y):
     """Orthonormal frame with x along x (lateral) and y close to y (up)."""
     x = x / np.linalg.norm(x)
-    z = np.cross(x, y); z /= np.linalg.norm(z)
+    z = np.cross(x, y)
+    z /= np.linalg.norm(z)
     y = np.cross(z, x)
     return np.stack([x, y, z], 1)
 
@@ -583,7 +593,8 @@ class Poser:
         for up, lo, end, bend in [("l_uparm", "l_lowarm", "l_wrist", (0, 0, 1)), ("r_uparm", "r_lowarm", "r_wrist", (0, 0, 1)),
                                   ("l_upleg", "l_lowleg", "l_foot", (0, 0, -1)), ("r_upleg", "r_lowleg", "r_foot", (0, 0, -1))]:
             u = rest[i[lo], :3, 3] - rest[i[up], :3, 3]
-            h = np.cross(u, np.array(bend, float)); h /= np.linalg.norm(h)
+            h = np.cross(u, np.array(bend, float))
+            h /= np.linalg.norm(h)
             self.hinge[up] = rest[i[up], :3, :3].T @ h
 
     def g(self):
@@ -645,22 +656,28 @@ class Poser:
         # head: lateral from ears/eyes, forward from the nose
         lat = next(((a, b) for a, b in [("l_ear", "r_ear"), ("l_eye", "r_eye")] if has(a, b)), None)
         if lat and has("nose", "neck"):
-            g = self.g(); verts = None
+            g = self.g()
+            verts = None
             kp = self.rig.keypoints3d(g, self.rig.skin(g))
             ka, kb = KP.index(lat[0]), KP.index(lat[1])
-            cur_x = kp[ka] - kp[kb]; cur_c = (kp[ka] + kp[kb]) / 2
+            cur_x = kp[ka] - kp[kb]
+            cur_c = (kp[ka] + kp[kb]) / 2
             cur_up = cur_c - kp[KP.index("neck")]
             cur_f = kp[KP.index("nose")] - cur_c
-            want_x = T[lat[0]] - T[lat[1]]; want_c = mid(*lat)
+            want_x = T[lat[0]] - T[lat[1]]
+            want_c = mid(*lat)
             want_up = want_c - T["neck"]
             want_f = T["nose"] - want_c
             # frame: x lateral, z forward (nose), y up
-            cur = _basis(cur_x, np.cross(cur_f, cur_x)); want = _basis(want_x, np.cross(want_f, want_x))
+            cur = _basis(cur_x, np.cross(cur_f, cur_x))
+            want = _basis(want_x, np.cross(want_f, want_x))
             r = want @ cur.T
             self.rotate_world("c_neck", _frac_rot(r, 0.5))
             g = self.g()
             kp = self.rig.keypoints3d(g, self.rig.skin(g))
-            cur_x = kp[ka] - kp[kb]; cur_c = (kp[ka] + kp[kb]) / 2; cur_f = kp[KP.index("nose")] - cur_c
+            cur_x = kp[ka] - kp[kb]
+            cur_c = (kp[ka] + kp[kb]) / 2
+            cur_f = kp[KP.index("nose")] - cur_c
             cur = _basis(cur_x, np.cross(cur_f, cur_x))
             self.rotate_world("c_head", want @ cur.T)
         # limbs
@@ -673,13 +690,15 @@ class Poser:
                     continue
                 self.aim(U, L, T[b] - T[a])
                 if has(c):
-                    u = T[b] - T[a]; f = T[c] - T[b]
+                    u = T[b] - T[a]
+                    f = T[c] - T[b]
                     hw = np.cross(u, f)
                     if np.linalg.norm(hw) > 1e-3 * np.linalg.norm(u) * np.linalg.norm(f) * 50:
                         g = self.g()
                         cur_h = g[i[U], :3, :3] @ self.hinge[U]
                         un = u / np.linalg.norm(u)
-                        ch = cur_h - un * (cur_h @ un); wh = hw - un * (hw @ un)
+                        ch = cur_h - un * (cur_h @ un)
+                        wh = hw - un * (hw @ un)
                         if np.linalg.norm(ch) > 1e-6 and np.linalg.norm(wh) > 1e-6:
                             ang = math.atan2(np.cross(ch, wh) @ un, ch @ wh)
                             self.rotate_world(U, _axis_angle(un, ang), g)
@@ -763,7 +782,9 @@ def _group_people(comps):
         for d, j, ci in sorted(pairs):
             if j in used_p or ci in used_c:
                 continue
-            people[j][k] = cands[ci]; used_p.add(j); used_c.add(ci)
+            people[j][k] = cands[ci]
+            used_p.add(j)
+            used_c.add(ci)
     people.sort(key=lambda p: p[1, 0])
     return people
 
@@ -823,8 +844,11 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
     s_g = float(np.median(list(ratios.values())))
     if synth_hips:
         if ok(2, 5):
-            v = kp[5] - kp[2]; down = np.array([-v[1], v[0]]); down /= np.linalg.norm(down)
-            if down[1] < 0: down = -down
+            v = kp[5] - kp[2]
+            down = np.array([-v[1], v[0]])
+            down /= np.linalg.norm(down)
+            if down[1] < 0:
+                down = -down
         else:
             down = np.array([0.0, 1.0])
         for k, sx in ((11, 1), (8, -1)):
@@ -838,7 +862,8 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
 
     def dz(a, b, t):
         """|depth difference| for bone a->b in metres."""
-        Lb = L(a, b); s = s_eff.get(t, s_g)
+        Lb = L(a, b)
+        s = s_eff.get(t, s_g)
         return math.sqrt(max(0.0, (s * Lb) ** 2 - d2(a, b) ** 2)) / s
 
     P = np.full((18, 3), np.nan)
@@ -867,7 +892,8 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
     for (a, b, t) in ((1, 5, "sho"), (1, 2, "sho")):
         if ok(a, b):
             side = 1 if b == 5 else -1
-            P[b] = X(b); P[b, 2] = P[a, 2] + side * lat_z_sign * dz(a, b, t)
+            P[b] = X(b)
+            P[b, 2] = P[a, 2] + side * lat_z_sign * dz(a, b, t)
     for k, side in ((11, 1), (8, -1)):
         if ok(k):
             P[k] = X(k)
@@ -896,9 +922,11 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
             best = (lean, Q)
     P = best[1]
     mid_h = (P[8] + P[11]) / 2
-    up = P[1] - mid_h; up /= np.linalg.norm(up)
+    up = P[1] - mid_h
+    up /= np.linalg.norm(up)
     latv = (P[5] - P[2]) if ok(2, 5) else (P[11] - P[8])
-    latv = latv - up * (latv @ up); latv /= np.linalg.norm(latv)
+    latv = latv - up * (latv @ up)
+    latv /= np.linalg.norm(latv)
     fwd = np.cross(latv, up)
     info["forward"] = fwd
 
@@ -910,7 +938,8 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
         best = None
         for s1 in (1, -1):
             for s2 in ((1, -1) if ok(c) else (1,)):
-                pb = X(b); pb[2] = P[a, 2] + s1 * dz(a, b, tu)
+                pb = X(b)
+                pb[2] = P[a, 2] + s1 * dz(a, b, tu)
                 u = pb - P[a]
                 pen = 0.0
                 if np.linalg.norm(u) < 1e-9:
@@ -918,7 +947,8 @@ def lift(kp, rig, tolerance=0.8, head_follow=0.6):
                 un = u / np.linalg.norm(u)
                 pc = None
                 if ok(c):
-                    pc = X(c); pc[2] = pb[2] + s2 * dz(b, c, tl)
+                    pc = X(c)
+                    pc[2] = pb[2] + s2 * dz(b, c, tl)
                     f = pc - pb
                     fn_ = f / (np.linalg.norm(f) + 1e-12)
                     h = np.cross(un, fn_)
@@ -997,7 +1027,8 @@ def openpose_to_body(img, colors=DEFAULT_COLORS, outline_px=4.0, fov=36.0, toler
         try:
             T, s, info = lift(kp, rig, tolerance=tolerance)
         except ValueError as e:
-            infos.append({"error": str(e)}); continue
+            infos.append({"error": str(e)})
+            continue
         D = fpx / s
         # lift() gives x = px/s, y = -px/s relative to the image origin; move to a camera at the origin looking -z
         W_T = {}
@@ -1088,5 +1119,7 @@ class KludgeOpenPoseTo3DBody:
             arr = (img[..., :3].clamp(0, 1) * 255).round().to(torch.uint8).cpu().numpy()
             out, mask, _, state = openpose_to_body(arr, colors=body_colors, outline_px=outline_px, fov=fov,
                                                    tolerance=proportion_tolerance, body=body_type, return_state=True)
-            outs.append(out); masks.append(mask); states.append(state)
+            outs.append(out)
+            masks.append(mask)
+            states.append(state)
         return (torch.stack(outs), torch.stack(masks), json.dumps(states[0]))

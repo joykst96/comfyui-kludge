@@ -694,3 +694,8 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - 2026-11-30, version 0.1.3 (Anima NegPip, SnapRef six picture inputs): validate passed, 18 files
     (`negpip.py` added).
   - 2026-12-01, version 0.1.4 (SnapRef reference cache on the CPU between runs): validate passed, 18 files.
+  - 2026-12-05, version 0.1.5 (Pose Editor, OpenPose to 3D Body, 3D Pose Editor, `tools/make_mhr_assets.py`):
+    validate passed, 27 files (three.js bundle and its LICENSE included, no MHR data). validate now warns about
+    several statements on one line (`;`, `if x: y`) and says it will become an error: keep one statement per line
+    (`uvx ruff check --select E701,E702,E703 .`). The 35 such lines in `pose3d.py`/`pose3d_editor.py` were split
+    before this release; 96 outputs (4 pictures x 4 bodies, 3D Body and 3D Pose Editor) hashed the same before and after.
