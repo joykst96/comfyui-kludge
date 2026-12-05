@@ -8,6 +8,9 @@
 /MAINTENANCE.md
 /NOTES.md
 
+# Maintainer tools
+/tools/check_locales.py
+
 # Repository plumbing
 /.github/
 /.comfyignore

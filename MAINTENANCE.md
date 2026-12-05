@@ -20,6 +20,7 @@ Recheck a node after updating anything in its row.
 | OpenPose to 3D Body, 3D Pose Editor | ComfyUI 0.45.0, frontend 1.58.5, MHR v1.2.2, LLLite anima_3dpose_outline_7000 | 2026-12-04 |
 | SnapRef Moss Region | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; SnapRef Moss 24d0564, adapter snapref_moss_v1_pre1 | 2026-12-05 |
 | Bounding Box Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-05 |
+| Korean translations (`locales/ko`) | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-06 |
 
 ## Testing in general
 
@@ -437,6 +438,23 @@ Written from the idea only; checks are against the core model (same output witho
   - `moss_run.py`: browser-drawn boxes → Layout Prompt and SnapRef Moss Region give an image bit-identical to the
     same graph with core Create Bounding Boxes.
 
+## Translations (`locales/`)
+
+- `locales/<lang>/nodeDefs.json` holds a node's `description` and its inputs' and outputs' `tooltip` in another
+  language; English stays in the Python code and is what a missing key falls back to. Display names and input names
+  are not translated on purpose: README, MAINTENANCE and saved workflows refer to them.
+- Relies on: `app/custom_node_manager.py` reading `custom_nodes/*/locales/<lang>/nodeDefs.json` at server start
+  (cached: restart the server after editing) and serving it at `/i18n`; the frontend looking up
+  `nodeDefs.<class>.description`, `nodeDefs.<class>.inputs.<input>.tooltip` and `nodeDefs.<class>.outputs.<index>.tooltip`
+  (`resolveNodeDefSlotText`, `customNodesProvide` in frontend 1.58.5). A wrong key fails silently: the English shows.
+- When a tooltip or description changes or a node or input is added, update every language and run
+  `python tools/check_locales.py <server URL>` against a server with the new code: it lists keys that match no node,
+  input or output, and English texts with no translation.
+- Check by eye: a server with `--cpu --disable-all-custom-nodes --whitelist-custom-nodes comfyui-kludge`, its own
+  `--user-directory` with `{"Comfy.Locale": "ko"}` in `default/comfy.settings.json`, and `--disable-assets
+  --database-url sqlite:///<that folder>/x.db` (without them a second server's assets startup tried to move the
+  shared `user/comfyui.db` to `.bak`). Hover a widget and a node title: Korean; set the locale to `en`: English.
+
 ## Releasing to the Comfy Registry
 
 - Registry node id `kludge`, publisher `joykst96` (`pyproject.toml`); neither can change. The GitHub repository
@@ -450,6 +468,6 @@ Written from the idea only; checks are against the core model (same output witho
     pip install at run time). Keep one statement per line: validate warns about `;` and `if x: y` and will make it
     an error (`uvx ruff check --select E701,E702,E703 .`).
   - `uvx --from comfy-cli comfy --skip-prompt node pack` writes `node.zip` (git-tracked files). Look inside, then
-    delete it: code, README, license files and the three.js bundle; never weights or MHR data. `.comfyignore`
-    leaves out `docs/`, this file, NOTES.md, `.github/` and itself.
+    delete it: code, README, `locales/`, license files and the three.js bundle; never weights or MHR data.
+    `.comfyignore` leaves out `docs/`, this file, NOTES.md, `tools/check_locales.py`, `.github/` and itself.
 - Release log: NOTES.md.

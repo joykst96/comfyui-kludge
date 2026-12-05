@@ -1110,8 +1110,8 @@ class KludgeOpenPoseTo3DBody:
     CATEGORY = "kludge"
     DESCRIPTION = ("Reads the joints of an OpenPose picture, guesses their depth from how short each bone is drawn, "
                    "poses the MHR body and renders it like the toyxyz 3D Pose Editor (shaded mesh on black, 4 px "
-                   "complementary outline). The pose3d output carries the fitted pose to the 3D Pose Editor. Needs "
-                   "ComfyUI_toyxyz_test_nodes or ComfyUI_RS_MultiCharacter_Sampler installed for the MHR mesh file.")
+                   "complementary outline). The pose3d output carries the fitted pose to the 3D Pose Editor. Needs the "
+                   "MHR body files in models/mhr (see the pack's README).")
 
     def run(self, openpose, body_colors, outline_px, fov, proportion_tolerance, body_type=DEFAULT_BODY):
         outs, masks, states = [], [], []
