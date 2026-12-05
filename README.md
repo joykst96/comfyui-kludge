@@ -4,7 +4,8 @@ Makeshift ComfyUI helper nodes, added as needs come up. Category `kludge`.
 Most are for Anima (2B / 2.9B): the nodes named Anima are Anima only. Spectrum also works on
 MOSS-Image and MiniMax H3, SnapRef Moss Region is for MOSS-Image only, and Guider Track Model works
 with any model. Pose Editor, OpenPose to 3D Body and 3D Pose Editor make control pictures for toyxyz's
-Anima 3D pose LLLite.
+Anima 3D pose LLLite. Bounding Box Editor draws layout boxes (core Create Bounding Boxes' outputs) on the
+classic canvas.
 
 This repository was named `comfyui-anima-kludge` before; node IDs are unchanged.
 
@@ -114,7 +115,7 @@ are a derivative of Anima (CircleStone non-commercial license) and are not part 
 **SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — MOSS-Image only: one character reference per
 layout box. Needs the [SnapRef Moss](https://github.com/ArcAnima/SnapRef) node pack and its adapter
 (`models/snapref_moss`); this node uses that pack's code for the adapter and the pictures and adds only
-the read. Draw the boxes with Create Bounding Boxes, mark them in MOSS-Image Layout Prompt's
+the read. Draw the boxes with Create Bounding Boxes (or Bounding Box Editor), mark them in MOSS-Image Layout Prompt's
 `character_boxes`, connect its `bboxes` output here, and give each picture the number of its box
 (`box_1` … `box_4`, as in the box preview); `width` / `height` are the ones on Create Bounding Boxes.
 ```
@@ -133,6 +134,22 @@ picture inside its box (it drops fast: at 0.5 only the hair color of the charact
 place of a SnapRef Moss node on the same model. About +3% sampling time and the same reference memory
 as SnapRef Moss with the same pictures. With one picture and a box over the whole canvas it is
 bit-identical to SnapRef Moss.
+
+**Bounding Box Editor** (`KludgeBoundingBoxEditor`) — draw layout boxes inside the node, also on the classic
+canvas, where core Create Bounding Boxes shows only "Node 2.0 only" (its box widget exists in the Vue node mode
+alone). Drag on empty space to draw a box, drag a box to move it, drag one of the eight handles of the selected box
+to resize it; the list under the canvas gives each box its type (`obj` or `text`), description and, for text
+boxes, the text to render, and deletes it. Undo / Redo, Delete, Clear, and ▲ Earlier / ▼ Later to change a box's
+number: box 01 is drawn first (background) and the last one is in front, and these numbers are the ones
+MOSS-Image Layout Prompt's `character_boxes` and SnapRef Moss Region's `box_n` use. The outputs `preview`,
+`bboxes` and `elements` are made by core Create Bounding Boxes' own functions, so they have its format and go where
+its outputs go; given the same boxes (as core's JSON `bboxes` input or its `editor_state`) both nodes give equal
+`bboxes` and `elements` and the same preview, pixel for pixel. `width` and `height` set the canvas; changing them
+keeps the boxes where they are as fractions of it. The optional `background` is drawn behind the boxes in the
+preview, and in the editor after a run. The boxes are kept as JSON in the node's `boxes` value
+(`{"width", "height", "boxes": [...]}`, the list being core's `editor_state` format), so they are saved with the
+workflow, and a prompt sent through the API may give that JSON, a bare core box list or core elements. Color
+palettes are not edited here (kept if the JSON has them). No libraries.
 
 **Anima NegPip** (`KludgeAnimaNegPip`) — a negative prompt that works at CFG 1 (Turbo LoRA), where the
 sampler ignores the negative. It sits between the model/positive/negative and the KSampler (MODEL,

@@ -1,3 +1,4 @@
+from .bbox_editor import KludgeBoundingBoxEditor
 from .block_compile import KludgeAnimaBlockCompile
 from .guider_track import KludgeGuiderTrackModel
 from .int8_quantize import KludgeAnimaInt8Quantize
@@ -24,6 +25,7 @@ NODE_CLASS_MAPPINGS = {
     "KludgeOpenPoseTo3DBody": KludgeOpenPoseTo3DBody,
     "KludgePoseEditor": KludgePoseEditor,
     "KludgePose3DEditor": KludgePose3DEditor,
+    "KludgeBoundingBoxEditor": KludgeBoundingBoxEditor,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeAnimaInt8Quantize": "Anima INT8 Quantize (kludge)",
@@ -38,7 +40,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeOpenPoseTo3DBody": "OpenPose to 3D Body (kludge)",
     "KludgePoseEditor": "Pose Editor (kludge)",
     "KludgePose3DEditor": "3D Pose Editor (kludge)",
+    "KludgeBoundingBoxEditor": "Bounding Box Editor (kludge)",
 }
 
-# Front ends of Pose Editor (web/pose_editor.js) and 3D Pose Editor (web/pose3d_editor.js, three.js in web/vendor).
+# Front ends of Pose Editor (web/pose_editor.js), 3D Pose Editor (web/pose3d_editor.js, three.js in web/vendor)
+# and Bounding Box Editor (web/bbox_editor.js).
 WEB_DIRECTORY = "./web"

@@ -12,6 +12,7 @@ SnapRef Moss Region: ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130, S
 snapref_moss_v1_pre1 (2026-12-05).
 Pose Editor: ComfyUI 0.45.0, frontend 1.58.5 (2026-12-04). OpenPose to 3D Body: ComfyUI 0.45.0, MHR release v1.2.2
 (body files from `tools/make_mhr_assets.py`), LLLite anima_3dpose_outline_7000 (2026-12-04).
+Bounding Box Editor: ComfyUI 0.45.0, frontend 1.58.5 (2026-12-05).
 Recheck after updating any of these. The quickest check for each node is listed with it.
 
 ## Block Compile — the stopgap one, steps off ComfyUI's direction
@@ -714,6 +715,51 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   after reloading (`re_edited_reloaded.png`) and Follow input without a stored input switches back on the next run;
   an old-format workflow (no `pose3d_in`, 2 outputs on OpenPose to 3D Body) loads and renders its own pose
   (`old_workflow.png`); Reset view returns to the input's camera. No console errors from this pack.
+
+## Bounding Box Editor — core's functions imported at run time, a custom widget in the frontend
+
+- Why a node of its own: core Create Bounding Boxes' `editor_state` is a `BOUNDING_BOXES` widget the frontend draws
+  only in the Vue node mode (Nodes 2.0); on the classic canvas it shows "Bounding Boxes: Node 2.0 only". The other
+  way, a frontend extension drawing that widget for the core node on the classic canvas, was not taken: it would
+  register a widget for a type the frontend itself owns (one more frontend update could draw both, or neither, or
+  break the Vue editor), and it would have to follow the core node's `last_incoming` / upstream-priority logic and
+  the frontend's private value handling. A separate node with its own widget type (`KLUDGE_BBOXES`) touches nothing
+  of core's, and its value converts both ways (the `boxes` list is core's `editor_state` format).
+- `bbox_editor.py` imports `comfy_extras.nodes_bounding_boxes` when the node runs (not at import, so a ComfyUI that
+  moves it only breaks this node) and needs `boxes_from_input`, `boxes_to_regions`, `fractions_to_bbox_frame`,
+  `build_elements`, `render_preview` and `_bg_from_image` (checked by name, missing ones listed in the error). It
+  calls them as `CreateBoundingBoxes.execute` does with `editor_state`. If core changes that sequence (another
+  rounding, palettes, a new field in the elements), follow it here; the comparison below shows the difference.
+- The outputs are declared with the type names core uses: `IMAGE`, `BOUNDING_BOX`, `ARRAY` (`io.BoundingBox`,
+  `io.Array`). If core renames them, the links to MOSS-Image Layout Prompt / SnapRef Moss Region stop connecting.
+- Front end `web/bbox_editor.js` uses only the public extension API (`app.registerExtension`, `getCustomWidgets`,
+  `node.addDOMWidget(..., {getValue, setValue, getMinHeight})`, `nodeCreated`, `node.onExecuted`, `api.apiURL`),
+  like Pose Editor; the same risks apply (see that section). The backend accepts the custom type's value as is.
+- Keys typed in the description / text fields stop at the field (`keydown` `stopPropagation`): without that the
+  graph's shortcuts would see them, and Delete or Backspace removes the selected node.
+- Resizing the canvas (`width` / `height`) rescales the stored pixels and rounds them; many size changes in a row
+  can move an edge by a pixel. Undo restores the exact boxes. The Python side does the same rescale (as fractions)
+  when the JSON's size differs from the widgets, for API prompts.
+- The editor's box colors are its own (one hue per number); the preview output keeps core's (the first palette
+  color, else grey). Palettes are kept in the JSON but not edited.
+- Not checked: the Vue node mode (Nodes 2.0, off in this install; the DOM widget may show there too, untested),
+  touch input, a `background` larger than the canvas ratio (drawn stretched in the editor, as core's preview does).
+- Check (test server with this pack and snapref_moss only; `output/legacy_bbox_editor/` in the author's setup):
+  - `compare_core.py`: the same boxes into this node, core Create Bounding Boxes as a JSON `bboxes` string, and core
+    with them as `editor_state`; `bboxes` and `elements` (read with Preview Any) equal, previews pixel-identical.
+    Cases: 1024² with two obj boxes and a text box, 832x1216 with odd pixel values and a full-canvas box, and the
+    boxes drawn in the browser. All equal.
+  - In the browser, classic canvas: three boxes drawn with the mouse, descriptions typed, box 03 set to `text` with
+    a text; a box moved (clamped at the canvas edge), one resized by its corner handle; a fourth box drawn, Clear,
+    Undo (all four back), row ✕ deletes one; Backspace / Delete in a field edit the field and leave the node alone;
+    `width` 1024 -> 512 halves the x / width of every box, Undo puts width and boxes back. The value survives a page
+    reload and opening the saved workflow file (`app.handleFile`), and `app.graphToPrompt()` sends it unchanged; a
+    run from the UI shows the preview.
+  - `moss_run.py`: the browser-drawn boxes (two `obj`, one `text`) -> MOSS-Image Layout Prompt (`character_boxes`
+    "1, 2") and SnapRef Moss Region (`box_1` 1, `box_2` 2; Base int8 convrot, 1024², 28 steps, CFG 4, euler /
+    simple, SLG 22): the image is bit-identical to the same graph with core Create Bounding Boxes fed the boxes as
+    JSON, and follows the boxes (the girl in a red coat left, the boy with a scarf right, HELLO across the top).
+  Done 2026-12-05.
 
 ## Releasing to the Comfy Registry
 
