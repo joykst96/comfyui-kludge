@@ -1,3 +1,13 @@
-# Kept out of the Comfy Registry package (comfy node pack / publish): README pictures and maintainer notes.
-docs/
-MAINTENANCE.md
+# Kept out of the Comfy Registry package (comfy node pack / publish): files ComfyUI never reads.
+# Patterns use .gitignore syntax, relative to the repository root. https://docs.comfy.org/registry/publishing
+
+# README pictures
+/docs/
+
+# Maintainer notes (read on GitHub)
+/MAINTENANCE.md
+/NOTES.md
+
+# Repository plumbing
+/.github/
+/.comfyignore

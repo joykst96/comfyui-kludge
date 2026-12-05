@@ -450,6 +450,6 @@ Written from the idea only; checks are against the core model (same output witho
     pip install at run time). Keep one statement per line: validate warns about `;` and `if x: y` and will make it
     an error (`uvx ruff check --select E701,E702,E703 .`).
   - `uvx --from comfy-cli comfy --skip-prompt node pack` writes `node.zip` (git-tracked files). Look inside, then
-    delete it: code, README, NOTES, license files and the three.js bundle; never weights or MHR data, and not
-    `docs/` or this file (left out by `.comfyignore`).
+    delete it: code, README, license files and the three.js bundle; never weights or MHR data. `.comfyignore`
+    leaves out `docs/`, this file, NOTES.md, `.github/` and itself.
 - Release log: NOTES.md.
