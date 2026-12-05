@@ -3,7 +3,7 @@
 Makeshift ComfyUI helper nodes, added as needs come up. Category `kludge`. Nodes named Anima are for
 Anima (2B / 2.9B) only. Formerly `comfyui-anima-kludge`; node IDs are unchanged.
 
-How each node works, what was measured, and what to check after an update: [MAINTENANCE.md](MAINTENANCE.md).
+What to check after an update: [MAINTENANCE.md](MAINTENANCE.md). Measurements and test records: [NOTES.md](NOTES.md).
 
 ## Install
 

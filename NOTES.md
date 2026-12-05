@@ -1,0 +1,295 @@
+# Notes
+
+Measurements, test records, past bugs and approaches that were tried and dropped, per node. What to check after an
+update is in [MAINTENANCE.md](MAINTENANCE.md). Script and folder names under `output/` are in the author's setup.
+
+## Spectrum
+
+Anima (tested 2026-11-01 against ComfyUI-Spectrum-KSampler 2.13.0):
+- Plain Spectrum only: the original's mod guidance, SEA scheduling and CFG corrections are not ported.
+- Samplers (3 scenes each, 100% crops): euler, er_sde, euler_ancestral, dpmpp_2m, uni_pc, heun, dpmpp_sde clean.
+  dpmpp_2m_sde(_gpu) gets iridescent blotches and dpmpp_3m_sde breaks up; the original DiT Spectrum Patch does the
+  same, so it is the method: a predicted step can't react to the noise injected the step before, and the multistep
+  correction amplifies that. Multi-call samplers: off-grid (midpoint) calls always run the full model, so dpmpp_sde
+  gains little (18 vs 20 s); heun predicts 26 of 59 calls.
+- Extra VRAM (memtrace peak, 2B, batch 1): +512 MB at 1024², +1152 MB at 1536² with `history_size` 100; +256 / +576
+  MB with 8, which looked the same at 100% (25–28 dB vs 100).
+- Also checked: 2.9B with a 2B LoRA + Remap + compile (LoRA applied), batch 2, CFG 1, 20 and 50 steps (`20 steps, 14
+  full, 6 predicted`; `50 steps, 22 full, 28 predicted`), hires 2-pass on the same patched model (each pass gets its
+  own forecast), five 1536-area buckets.
+- Against the original (3 prompts x 2 seeds, er_sde): both 19–26 dB from no Spectrum, kludge to original 25–33 dB.
+
+MOSS-Image (2026-11-18):
+- SLG ending at 50% gives `33 full, 17 predicted`, the depth control ending at 60% `36 full, 14 predicted`.
+- Text: at defaults one small text block came out garbled on 1 of 5 seeds of the layout template (with and without
+  SLG; t2i posters, Base + SLG, edit and depth control were clean). The block is still forming during steps 6–10;
+  `warmup_steps` 10 kept it intact (`flex_window` 0 and `tail_actual_steps` 6 did not).
+- Measured (SFT int8, 1024², CK, no patch → Spectrum defaults): t2i 25 steps er_sde 10.40 → 6.5 s, Base + SLG 10.5
+  → 7.2 s, layout + SLG 11.4 → 7.8 s (8.9 s with `warmup_steps` 10), edit LoRA 30 steps euler 16.1 → 9.7 s, depth
+  control LoRA 10.4 → 7.7 s. One feature is about 25 MB at 1024² (4096 tokens × 3072, bf16), 30 of them at defaults.
+- SPEED and Block Compile are not for MOSS-Image. SPEED runs but garbles text at the default handoff (18 of 25 steps
+  at low resolution with the shift 5 schedule); settings that keep text are only 9–12% faster. Per-block compile
+  gained 2% (the blocks are already fused comfy-kitchen kernels) and needs a comfy-kitchen patch to trace.
+
+MiniMax H3 (2026-11-18):
+- One model call per step (BasicGuider, no CFG): `20 steps, 14 full model calls, 6 predicted`. Turbo models at 8
+  steps or fewer predict nothing (`warmup_steps` 6 + `tail_actual_steps` 3).
+- Feature size is rows x 5376 in bf16: 76 MB for 864x480 2 s, about 165 MB for 5 s, about 400 MB for 1344x768 5 s;
+  up to 14 are kept at 20 steps. Measured peak: +1.0 GB (2 s), +2.2 GB (5 s). The model is larger than a 16 GB card
+  and streamed by dynamic VRAM, so that memory comes out of the weights; lower `history_size` if steps slow down.
+- Measured (fl2va int8, t2v, 864x480, res_multistep, simple, 20 steps): 2 s 28.7 → 18.9 s, 5 s 69.5 → 50.1 s.
+  Video keeps composition and motion (23–27 dB), audio waveform correlation with the unpatched run 0.98.
+- Block Compile and SPEED are not for H3. Per-block compile runs but is 35% slower (8 GB of the 20 GB model is
+  offloaded and the compiled blocks wait on the transfers). SPEED needs a version that shrinks only the video stream
+  of the packed latent; a rehearsal worked but changed composition and made the audio louder.
+
+`history_dtype` int8 (2026-12-03):
+- `_Int8` keeps one absmax scale per channel; the newest `INT8_KEEP` (2) features stay bf16 because they carry
+  weights around +1.3 and −0.25..−0.6. Offline on dumped H3 features the forecast moves by about 1e-3 (bf16 rounding
+  is 1.6e-3); per-token scales were 3–5x worse (outlier channels), keeping only the newest one bf16 was 2–4x worse,
+  int8 step differences gained nothing.
+- A test without `pause_malloc_graph` reported a false 912 MB peak: pool memory is not counted and is reused by the
+  next call.
+- Check done through `output\spectrum_int8\run.py` with Anima (8 images, 1024² and 1536²) and MOSS-Image SFT (8
+  images): bf16 bit-identical to the committed code (run with the change stashed), int8 25–32 dB from bf16 with the
+  same composition, hands and text. H3 t2v 864x480 int8 bit-identical to the test node
+  (`output\h3_accel\nodes\h3test\histq.py` mode `plain:i8:col:2`).
+- Peak allocation, bf16 → int8: Anima 953 → 729 MB (1024²), 2,100 → 1,596 MB (1536²), MOSS 836 → 592 MB, H3
+  1344x768 5 s sampler peak 5,673 → 3,951 MB (2.9 GB together with `history_size` 6), same speed.
+
+## SPEED
+
+- Measured with CK + int8 + Block Compile, er_sde 30 steps (no patch → Spectrum / SPEED / SPEED + Spectrum): 2B 1024²
+  6.58 → 3.98 / 5.28 / 4.95 s, 2B 1536² 17.53 → 10.43 / 10.23 / 9.10 s, 2.9B 1024² 9.24 → 5.52 / 7.73 / 6.62 s. At
+  1024² the low-res stage is too small to use the GPU well and only 2 of the 13 full-res steps get predicted, so
+  Spectrum alone wins there. 1536-area buckets (1536², 1344x1728, 1728x1344, 1152x2048, 2048x1152): 16.3–16.6 →
+  9.7–10.0 / - / 9.0–9.5 s, all coherent.
+- Works with every k-diffusion sampler tried (the 8 Spectrum samplers, plus dpmpp_2m_sde and dpmpp_3m_sde_gpu with
+  SPEED alone); multistep samplers restart their history at the handoff. With 20 steps the full-res stage has 8
+  steps and Spectrum predicts none of them.
+- Changes the composition: content tags hold, pose and camera tags (lying, from above, drawing bow) can get lost at
+  the low-res stage.
+- Without the partial-denoise check, a hires pass at denoise 0.5 (starts at sigma 0.75) was shrunk and re-expanded
+  and came out blurred.
+
+## Guider Track Model
+
+- It only shows when three things meet: the model is larger than VRAM (part of it is streamed from RAM pins every
+  step), RAM is nearly full (an idle text encoder keeps its pins), and something asks for new pins (a video VAE
+  decode pushes model pages out of VRAM). Then the model's own pins are dropped and re-read from the file each step.
+- Measured on MiniMax H3 (20 GB model, 16 GB VRAM, 40 GB RAM), three runs in a row with decode: 1.30 / 2.94 / 3.73 s
+  per step without the node, 1.30 / 1.30 / 1.30 with it.
+
+## SnapRef
+
+- Bug in the first version (found 2026-11-24): blocks compiled before the patch was installed kept the original
+  forward and ignored the reference with no error, warning or recompile. Fixed with `torch.compiler.reset()`. In the
+  transition test, before the reset all seven 2B reference prompts that followed a no-reference start were wrong;
+  after it 13 of 13 and 8 of 8 matched (a second server started with the reference).
+- Recompile limit from many call variants: seen once in a 13-prompt test that changed everything; later variants
+  ran uncompiled (about 1 s slower per image); a server restart clears it.
+- Same computation (2026-11-20, bf16 weights, pytorch attention, `--fp32-unet`): 1 step / 30 steps PSNR 46.0 / 41.0
+  dB at defaults, the same as the SnapRef node against itself with another batch layout (45.8 / 41.2 dB), and 40–54
+  dB for char, strength ±1, two references, weights, stitch, ref_megapixels + caption and ref_in_uncond. `fidelity`
+  under bf16 compute (the SnapRef node fades the negative rows only under fp16 / bf16; in fp32 it behaves as
+  ref_in_uncond): 27 dB, with equal distances to the default (9.5 dB) and to ref_in_uncond (16.1 / 16.2 dB) for both
+  nodes.
+- Speed, Anima 2B int8 convrot, CK, 1024², 30 steps, one 1 MP reference, after a warm-up: 7.0 s with Block Compile
+  (6.2 s without the node), 8.0 s without compile (7.2–7.9 s over runs). The SnapRef node took 12.9–15.5 s there and
+  failed with Block Compile. Style mode with Block Compile 7.05 s, the same as cs.
+- Unload: after `/free` GPU memory went back to 1.3 GB from 7.0 GB in use after a run with two references.
+- Reference cache (2026-12-01, `memcache.py`, `memcache2.py`, against 58b092b): 12 images without Block Compile
+  bit-identical (one, mixed, two with weight, stitch, fidelity, SPEED; first image and cached reference); with Block
+  Compile 14 of 14 (three pictures, SPEED) and 12 of 12 (six pictures, another set each time) bit-identical with the
+  inductor caches off; with torch's on-disk cache on, 15.5–24 dB, also between runs that differ only in that cache.
+  After KSampler 2,177 MB is allocated for every number of pictures (before: 3,065 with one, 4,839 with three, 7,501
+  with six). SPEED: 2 `encoded` lines per session instead of 2 per image. Cost of uploading the copy: 0 to +0.03 s
+  with one picture, +0.3 s with three, +0.6 s with six. Re-encoding costs about 0.4 s and a higher step-1 peak.
+- Across fresh servers with Block Compile: after the first run with another reference size, the same first prompt
+  gave a different image than before (22–27 dB, same to the eye) and stayed at that result in 4 of 4 fresh servers.
+  Likely cause, not isolated: `automatic_dynamic_local_pgo`.
+- Mixed modes (2026-11-24): the weights were not trained for them. In a small test (a char picture and style
+  pictures, scene-only prompt) the character held and the art style followed three of four style pictures clearly,
+  while outfit details and skin tone drifted more than with one mode.
+- Six picture inputs (2026-11-27; three before): six at 1 MP reached 15.9 GB on a 16 GB card and times became
+  erratic: 10.7 s per image with the same pictures, 17 s when they change for every image; at `ref_megapixels` 0.5,
+  8.0 s.
+- Several characters and styles (2026-11-27, by eye): two or three pictures of different characters with a
+  scene-only prompt blend into one design; a sentence per character in the prompt (hair, eyes, outfit) keeps them
+  apart, though small items (glasses, eye color) still wander. Pictures of one style add up in strength (three at
+  weight 0.35 look like one at weight 1); beyond one or two the faces and skin tones of the style pictures start to
+  show. A full-body view among the pictures fixes the lower body.
+
+## SnapRef Moss Region
+
+- First test (2026-12-05): two and three characters, touching, overlapping and small boxes, 3 seeds each; hair and
+  eye colors held in every image (12 of 12 with swapped colors, where SnapRef Moss gave one character twice or
+  swapped colors in nearly every image). Small items mixed where boxes overlap (hugging) and on small far-apart
+  figures (the model's own attention copies them; a mask on the read cannot stop that). `grow` 1 + `feather` 3 let a
+  hair clip leak across touching boxes on 3 of 3 seeds. `weight_n` drops fast: at 0.5 only the character's hair
+  color was left.
+- Sampling +3% against SnapRef Moss with the same pictures (0.559 → 0.578 s per step, two pictures), the same K/V
+  memory (282–511 MB per 1024 px picture).
+- `forceInput` on `bboxes` (2026-12-05), checked on frontend 1.58.5: in Nodes 2.0 the input is a plain socket,
+  workflows saved before load with their values in place, the image is bit-identical to the run before. Core nodes
+  that take bboxes use `force_input=True` the same way.
+
+## NegPip
+
+- The negative's `</s>`, flipped, washes the whole picture out (soft, painterly, faded) in every way of joining
+  tried; inline `(tag:-1)` never flips it.
+- Joint adapter pass, not separate (2026-11-29): also tried each prompt through the adapter on its own, outputs
+  joined (segment lengths in the conditioning dict, handed over by a second class hook on
+  `model_base.Anima.extra_conds`). It kept more of the plain picture and removed less (2.9B: a real background on
+  about 2 of 6 seeds vs 6 of 6; a smile left on 1 of 6) and needed the extra hook and a custom conditioning key.
+  Joint gives nearly the same pictures as writing the negative inline as `(tag:-1)`.
+- Size vs rank: a version that doubled the feature dim (`(B, N, 2D)`) crashed (`int8_linear`: inner dimensions must
+  match) after NegPip, then no node at another prompt length, then NegPip past 512 tokens: dynamo had seen both
+  widths, made that dim dynamic, and a block traced without the node (the int8 linear is an opaque op that pins no
+  size) took the doubled context.
+- Bound method: a version that captured `preprocess_text_embeds` ran, with Block Compile and a LoRA, the old model's
+  adapter without the merged LoRA weights (`comfy/model_patcher.py` `clone`, l. 437–447, copies object patches).
+- Cost: CFG 4.5, 3.67 → 4.68 s (er_sde 30 steps, Spectrum, Block Compile, 2B; cond and uncond can't batch). With
+  Block Compile the first switch between prompts with and without negative weights recompiles once (2–4 s); after
+  that about +0.08 s per image on 2B and none measurable on 2.9B (Turbo, 8 steps, 1024²). 12 different prompts in a
+  row with the node on: steady 1.4–1.7 s, no recompile.
+- `strength` 0 is not the same as `enabled` off: the negative's tokens are still appended (at weight 0).
+- Across servers with Block Compile: 23–28 dB between fresh servers with different cache history, with and without
+  this node.
+- Checks of 2026-11-29: scripts `r1_verify.py`, `r2_more.py`, `q3_compare.py`. By eye: `red neckerchief, red bow`
+  gives other neckwear; the 12 usual negatives written inline at `:-1` without the node: smudged, washed-out. SCENES
+  (20, 2B and 2.9B) with the 12 negatives: no broken image. Bypass checked on frontend 1.58.5.
+
+## Pose Editor
+
+- Female preset: `make_templates.py` made the first version from toyxyz's shipped mesh (a body type that no longer
+  exists); 11% longer from neck to shoulder, it put the fitted shoulders 8 px inside the drawn points at 512x768.
+  Without the matching `body_type`, a child preset gives a small adult and a male preset a hip turned 15°.
+- + Person: tries the full preset size first, then 0.9x steps down to max(160 px, a quarter of the full size); at
+  each size it prefers the floor line of a Reset person, then the most clearance, then the canvas center (x steps of
+  W/256). If nothing fits at the smallest size it takes the least overlapping spot (`overlaps: true`) and shows a red
+  notice until the next edit. A wide first person leaves too little room on a square canvas (1024x1024, three women:
+  the fourth gets the notice even at 195 px), the intended answer.
+- Checks of 2026-12-04 (`output/pose_editor_20261204`):
+  - `t_decode.py`: 44 poses (1–3 people, 4 canvas sizes, joints jittered): all 1494 joints found, mean error 0.12 px,
+    max 2.3 px (a disc overlapping another). With the body presets 1492: one eye jittered to 0.5 px from the other in
+    a small three-person picture, and its ear, attached through the eye.
+  - `t_presets2.py`: each preset at 512x768 and 1024x1024 decodes to 18 of 18 joints (max 0.2 px) and lifts with no
+    limb depth for female (2 cm on the legs for male), head pitch under 1°; `presets_sheet2.png`.
+  - `t_fit.py` (512x768): limb depth under 1 cm on its own body type; shoulders within 1.4 px of the drawn points,
+    hips 0.2 px, wrists and ankles 3 px. The female preset on toyxyz's mesh (the old default) was 5 px off at the
+    shoulders. `fit_v2.png`.
+  - `place_harness.mjs` runs the editor's own `placePerson` (imports stripped, `node:vm`) adding up to 4 people
+    (three women, or male, child, female) on 512x512, 512x768, 1024x1024, 1280x512, 1536x640 and a crowded 512x512;
+    `t_place.py placed.json` checks each of the 41 steps: boxes at least 17 px apart, inside the canvas, every person
+    decoded with its own 18 joints within 3 px, one 3D body each. 0 failures; the notice on 4 steps (512x512 4th
+    person both orders, 1024x1024 4th woman, the crowded case). In the browser the same, and Undo cleared it.
+  - Three poses saved with the first female preset draw the same picture, pixel for pixel, after the preset change.
+  - Browser: double-click hides a joint (the output and the 3D body leave it out); `width` change rescales and
+    centers the pose; an API prompt with missing joints (`null`) draws the rest.
+
+## OpenPose to 3D Body
+
+- Runs on the CPU (numpy), 1–2 s per picture.
+- Before 2026-12-04 the mesh came from `ComfyUI_toyxyz_test_nodes/web/vendor/pose3d/mhr_female.json.gz` or
+  `ComfyUI_RS_MultiCharacter_Sampler/web/pose3d/mhr-body.json.gz`, still the fallback. A `female_mhr` type (toyxyz's
+  mesh: MHR plus 20 coefficients fitted by toyxyz) went with the switch to Meta's files, as those coefficients are
+  toyxyz's work; it was never released.
+- Face point rules: eyes = the `l_eye`/`r_eye` joint cast forward onto the outermost head surface; nose = the
+  front-most head vertex within 4 mm of the midline; ears = the auricle (the mesh-connected part of the head
+  sticking out sideways past the widest cranium point more than 1 cm above the eyes, seeded at the most lateral
+  vertex), the centre of its side-view extent, cast sideways onto the outermost surface. Against toyxyz's landmarks:
+  eyes and nose within 2.2 mm, ears 7–8 mm (5 mm higher, 4 mm further out and back).
+- Switch to Meta's files (2026-12-04, `output/mhr_meta_assets_20261204`, `output/mhr_assets_cmp_20261204`):
+  `cmp_new.py`: names, parents and faces equal; vertices (with toyxyz's 20 coefficients added), identity basis,
+  local transforms, skin matrix and twist weights within 4.1e-7 m / 1.8e-7. `t_assets.py`: 4 OpenPose pictures (one
+  with two people) on all body types from toyxyz's file, the new file, and the new file with toyxyz's face points:
+  the last matches the first (at most 1 level apart except 0–2 pixels on triangle edges), so only the face points
+  changed anything: 0.13–0.76% of pixels, all on the head, fitted 1.3–2.6° less nodded (yaw 0.4°, roll 0).
+  `t_server.py`: with the toyxyz and RS packs disabled, the server picture equals the direct render and 3D Pose
+  Editor renders the 3D Body picture to the same bits.
+- Lift (`output/pose3d_openpose_20261204`): `t3_lift.py`, 60 random synthetic poses: mean bone-direction error 18.0°
+  at tolerance 0.8 (17.3° at 0.9, 18.5° at 0.7), 8% of bones off by more than 45°; left flat 29.7° and 25%.
+  `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the pose in 6
+  of 6 pictures, the OpenPose picture fed directly in 2 of 6.
+- Face id bits (`output/pose3d_fid_20261204`): until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its
+  outline hull is about 55k faces, so from the 3rd person on ids wrapped into other bodies' faces: outlines vanished
+  and the 4th/5th body was smeared with other faces' colors. Now 23 id bits and 40 depth bits (steps of 2^-36 in
+  1/z, depths down to 1/16 m). `t_fid.py` differing pixels for 1–5 people: 0 for every N (17-bit: 0, 0, 17k, 53k,
+  98k); `t_same.py`: one or two people, all body types, close cameras (0.6 m) bit-identical to the 17-bit version.
+- Body types (`output/pose3d_bodyshape_20261204`): the coefficients of `female`, `male` and `child` are in MHR's own
+  shape space, so they give the same body from Meta's file (coefficients 0) and from toyxyz's (its own 20); `mhr` is
+  all zeros. The RS mesh has no coefficients. `table_*.png` (what each component does), `compare.png`,
+  `child_poses2.png` (squatting creases the same way on the adult body, a skinning limit). `gen.py` (same LLLite
+  settings, same OpenPose on the old default body and the new type, `gen_sheet_*.jpg`): poses followed alike except a
+  child with arms straight up, which became hands behind the head on the child body (0 of 2 against 2 of 2). Male
+  gave broader shoulders and arms, child a bigger head and shorter legs; adult women changed little.
+- Bone scaling: skinning the rest pose of a scaled body reproduces its vertices (~2e-7 m). `female` keeps the female
+  preset's bones except 12% narrower collarbones (neck to shoulder 11% shorter than drawn), which
+  `proportion_tolerance` 0.8 absorbs: the preset still lifts straight (0°).
+- `Poser` (`output/pose3d_link_20261204`): until 2026-12-04 `rotate_world` used the transpose, the inverse only to
+  the float32 precision of the asset's quaternions; over the spine iterations poses drifted from rotations
+  (determinant down to 0.976) and limbs came out up to 1.7% short. Since the fix bone lengths hold to 1e-7; pictures
+  differ from before by 2–4% of pixels, mask IoU 0.99 or more (`fitcheck.py`, `beforeafter.py`, `before_after.jpg`).
+- `pose3d` output: Poser's rotations and root offset, `procedural: false` per person, the render camera (at the
+  origin, looking along -Z; the target on that axis at the mean pelvis depth so the editor orbits about the bodies),
+  the same camera as `home_camera`, and `floor_y` (the lowest ankle minus the rest ankle height) for the editor's
+  grid. For a batch of pictures it carries the first one's. A person left out of `pose3d` makes the editor color the
+  people after it one place earlier.
+
+## 3D Pose Editor
+
+- Bodies come from `pose3d.get_body` / `BODY_TYPES` when they exist, else the `mhr_female` / `mhr_male` files.
+- At the end of a wrist drag the twist about the forearm moves from `*_wrist` to `*_wrist_twist`, the bone the
+  forearm twist bones follow.
+- Checks of 2026-12-04 (`output/pose3d_editor_20261204`; the mesh came from the toyxyz folder then):
+  - `editor_vs_output.png`, `editor_vs_output_bodies.png` (three body types in one scene): Run → Preview Image
+    matches the editor view in pose and viewpoint.
+  - `check_js.py`: JS and Python equal to 1.2e-5 m. Fitting the same pose from its 18 keypoints (`keypoints` path)
+    puts joints within 1.0 cm on average (2.9 cm max) but loses hand, foot and twist orientation (mask IoU 0.63): a
+    fallback only.
+  - `check_payload.py`: rotations 1.3e-7, vertices 6e-8. Without `get_body` in `pose3d.py` the bodies are
+    female/male and the render still works.
+  - Mirror: mirrored bone positions equal the reflected originals (0.0 mm). Undo restores the pose.
+  - `gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102), each pose through this node and
+    through its `openpose` output → OpenPose to 3D Body (`sheet_reach.jpg`, `sheet_behind.jpg`,
+    `sheet_leanback.jpg`, `sheet_stride34.jpg`): the control picture always shows the pose as set, but the LLLite
+    follows depth only partly: an arm pointing at the camera came out 1 of 2 (0 of 2 through OpenPose to 3D Body),
+    hands behind the back 2 of 2 either way, a lean back 0 of 2 either way.
+- `pose3d_in` (2026-12-04, `output/pose3d_link_20261204`): Pose Editor → OpenPose to 3D Body (male) → 3D Pose Editor
+  → Preview Image: the first run loads the input's pose and camera into the view and the picture matches it
+  (`browser/run1_follow.png`); turning the right shoulder switches to the orange line and the next run renders the
+  turned arm (`run2_edited.png`); Follow input shows the input again at once and the next run equals the first bit
+  for bit; an edited pose still renders after reloading (`re_edited_reloaded.png`) and Follow input without a stored
+  input switches back on the next run; an old-format workflow loads and renders its own pose (`old_workflow.png`);
+  Reset view returns to the input's camera.
+
+## Bounding Box Editor
+
+- Dropped approach: a frontend extension drawing core's `BOUNDING_BOXES` widget for the core node on the classic
+  canvas. It would register a widget for a type the frontend owns (an update could draw both, neither, or break the
+  Vue editor) and would have to follow the core node's `last_incoming` / upstream-priority logic and the frontend's
+  private value handling.
+- Editor colors: one hue per number; the preview keeps core's (the first palette color, else grey). Palettes are kept
+  in the JSON but not edited. Untested: a `background` of another aspect ratio (drawn stretched in the editor, as
+  core's preview does).
+- Checks of 2026-12-05 (`output/legacy_bbox_editor/`): `compare_core.py` cases 1024² with two obj boxes and a text
+  box, 832x1216 with odd pixel values and a full-canvas box, and the browser-drawn boxes, all equal. Browser: three
+  boxes drawn, box 03 set to `text`, a box moved (clamped at the edge) and one resized by a corner; Clear then Undo
+  brings all four back; `width` 1024 → 512 halves every box's x / width, Undo restores; the value survives opening
+  the saved workflow file (`app.handleFile`). `moss_run.py` (two `obj`, one `text`; `character_boxes` "1, 2"; Base
+  int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22): bit-identical, and the image follows the boxes (the
+  girl in a red coat left, the boy with a scarf right, HELLO across the top).
+
+## Release log
+
+comfy-cli through uvx, `node validate` and `node pack`:
+- 2026-11-21, 0.1.0: validate passed, 17 files.
+- 2026-11-24, 0.1.2 (SnapRef style mode, mixed modes, and the fix for the reference being ignored after a compiled
+  run, which 0.1.0 and 0.1.1 have): 17 files.
+- 2026-11-30, 0.1.3 (Anima NegPip, SnapRef six picture inputs): 18 files (`negpip.py` added).
+- 2026-12-01, 0.1.4 (SnapRef reference cache on the CPU between runs): 18 files.
+- 2026-12-05, 0.1.5 (Pose Editor, OpenPose to 3D Body, 3D Pose Editor, `tools/make_mhr_assets.py`): 27 files
+  (three.js bundle and its LICENSE, no MHR data). validate now warns about several statements on one line; the 35
+  such lines in `pose3d.py` / `pose3d_editor.py` were split before this release, and 96 outputs (4 pictures x 4
+  bodies, 3D Body and 3D Pose Editor) hashed the same before and after.
