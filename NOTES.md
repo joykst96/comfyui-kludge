@@ -130,6 +130,8 @@ MiniMax H3 (2026-11-18):
   color was left.
 - Sampling +3% against SnapRef Moss with the same pictures (0.559 → 0.578 s per step, two pictures), the same K/V
   memory (282–511 MB per 1024 px picture).
+- Touching boxes again with the kludge node (2026-12-06, the README picture's run): seeds 2, 3, 4 are bit-identical to
+  the test node's images of 2026-12-05, and SnapRef Moss's to its earlier run.
 - `forceInput` on `bboxes` (2026-12-05), checked on frontend 1.58.5: in Nodes 2.0 the input is a plain socket,
   workflows saved before load with their values in place, the image is bit-identical to the run before. Core nodes
   that take bboxes use `force_input=True` the same way.
@@ -280,6 +282,17 @@ MiniMax H3 (2026-11-18):
   the saved workflow file (`app.handleFile`). `moss_run.py` (two `obj`, one `text`; `character_boxes` "1, 2"; Base
   int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22): bit-identical, and the image follows the boxes (the
   girl in a red coat left, the boy with a scarf right, HELLO across the top).
+
+## README pictures
+
+`docs/*.webp`, made 2026-12-06 by `output/readme_figs_20261206/gen.py` (API, CK) and `compose.py`. `docs/` is in
+`.comfyignore`, so the Registry package leaves it out.
+- `pose3d_chain.webp`: `input/pose3d/op_sit.png` (synthetic OpenPose) → OpenPose to 3D Body (female, tolerance 0.8) →
+  Anima 2B (INT8 Quantize convrot, Spectrum), 3D pose LLLite strength 1, 768x1152, seed 101. Seeds 101–104 all sat
+  with the arm reaching forward.
+- `snapref_moss_region.webp`: the touching-boxes case (rose / azure, Codex-made original characters), MOSS-Image Base
+  int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22, seed 2. On seeds 3 and 4 SnapRef Moss also gave two
+  azure-haired girls.
 
 ## Release log
 

@@ -80,6 +80,8 @@ Load Diffusion Model → SnapRef Moss Region → SkipLayerGuidanceDiTSimple → 
 Create Bounding Boxes ─ bboxes ─┘   └ elements → MOSS-Image Layout Prompt → positive
 ```
 
+![Two references with swapped colors in touching boxes: SnapRef Moss gives the same girl twice, SnapRef Moss Region keeps each in her box](docs/snapref_moss_region.webp)
+
 **Bounding Box Editor** (`KludgeBoundingBoxEditor`) — Create Bounding Boxes with a box editor that also works on
 the classic canvas (core's shows "Node 2.0 only" there). Drag to draw, move and resize; the list below sets each
 box's type, description and text. Same outputs as the core node. Box 01 is drawn first (back); ▲ / ▼ change the
@@ -91,6 +93,8 @@ Control pictures for toyxyz's Anima 3D pose LLLite (`anima_3dpose_outline_7000`)
 ```
 Pose Editor → OpenPose to 3D Body → (3D Pose Editor) → LLLite
 ```
+
+![An OpenPose picture of a seated pose, the 3D body made from it, and the Anima picture drawn with the LLLite](docs/pose3d_chain.webp)
 
 **Pose Editor** (`KludgePoseEditor`) — draw an OpenPose picture by dragging the joints of a skeleton in the node.
 Drag a bone (or Shift+drag) to move a person, double-click a joint to leave it out. Body presets Female, Male and
