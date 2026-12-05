@@ -80,6 +80,7 @@ Tested 2026-11-01 against ComfyUI-Spectrum-KSampler 2.13.0.
   the flow model getting sigma 1.0 as 0.99997 (matched with a 1e-4 tolerance). If steps stop being
   found, every call runs the full model: the log line then shows few or no predicted steps.
 - ControlNet-style `control` input → full model calls only.
+- Plain Spectrum only: the original's mod guidance, SEA scheduling and CFG corrections are not ported.
 - Samplers (2026-11-01, 3 scenes each, 100% crops): euler, er_sde, euler_ancestral, dpmpp_2m, uni_pc,
   heun, dpmpp_sde clean. dpmpp_2m_sde(_gpu) gets iridescent blotches and dpmpp_3m_sde breaks up; the
   original DiT Spectrum Patch does the same, so it is the method, not this code: a predicted step
@@ -205,6 +206,8 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   check still works when SPEED is outside it.
 - Conditioning that depends on the latent size (area conds, concat latents) is not handled at the
   low-res stage.
+- Changes the composition: content tags hold, pose and camera tags (lying, from above, drawing bow) can get
+  lost at the low-res stage.
 - Block Compile sees two latent sizes, so torch.compile switches to dynamic shapes on the first run
   (longer first compile).
 - Measured with CK + int8 + Block Compile, er_sde 30 steps (no patch → Spectrum / SPEED /
@@ -329,8 +332,9 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     rows under fp16 / bf16; in fp32 it behaves as ref_in_uncond): 27 dB there, with equal distances to
     the default (9.5 dB) and to ref_in_uncond (16.1 / 16.2 dB) for both nodes.
   - Speed, Anima 2B int8 convrot, CK, 1024², 30 steps, one 1 MP reference, after a warm-up image:
-    7.0 s with Block Compile (6.2 s without the node), 8.0 s without compile, one `encoded` log line
-    for the whole run and no `recompile_limit` line.
+    7.0 s with Block Compile (6.2 s without the node), 8.0 s without compile (7.2–7.9 s over runs), one
+    `encoded` log line for the whole run and no `recompile_limit` line. The SnapRef node took 12.9–15.5 s
+    there and failed with Block Compile.
   - Unload: after `POST /free {"unload_models": true}` GPU memory must return to the idle level
     (1.3 GB here after a run with two references that had 7.0 GB in use).
   - Reference cache (`memcache.py`, `memcache2.py`, 2026-12-01, against the code before it, 58b092b): 12
@@ -357,7 +361,10 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     processes with those dimensions dynamic.
   - Mixed modes (`mode_2`, `mode_3`, 2026-11-24) are this pack's own addition, with no counterpart in
     the SnapRef node to check against: each reference is encoded with the reference-pass LoRA of its own
-    mode and the keys/values are concatenated as for several references of one mode. With `same` (the
+    mode and the keys/values are concatenated as for several references of one mode. The weights were not
+    trained for it: in a small test (a char picture and style pictures, scene-only prompt) the character held
+    and the art style followed three of four style pictures clearly, while outfit details and skin tone
+    drifted more than with one mode. With `same` (the
     default) the computation must not change: the single-mode checks above gave the same numbers after
     it was added. If SnapRef ships a trained character + style combination, follow that instead.
   - Six picture inputs (`image` … `image_6`, 2026-11-27; three before): the new inputs are appended
@@ -367,7 +374,13 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     cs, two with a weight and strength, stitch, fidelity 0.6) must be bit-identical before and after,
     and the same pictures in other slots (1, 4, 6 and 1, 5) bit-identical to slots 1, 2, 3 and 1, 2.
     Memory grows with every picture (about 0.9 GB per megapixel): six at 1 MP reached 15.9 GB on a
-    16 GB card and times became erratic; that is expected, not a regression.
+    16 GB card and times became erratic; that is expected, not a regression. Six pictures at 1 MP: 10.7 s
+    per image with the same pictures, 17 s when they change for every image; at `ref_megapixels` 0.5, 8.0 s.
+  - Several characters and styles (2026-11-27, by eye): two or three pictures of different characters with a
+    scene-only prompt blend into one design; a sentence per character in the prompt (hair, eyes, outfit) keeps
+    them apart, though small items (glasses, eye color) still wander between them. Pictures of one style add
+    up in strength (three at weight 0.35 look like one at weight 1); beyond one or two, the faces and skin
+    tones of the style pictures start to show. A full-body view among the pictures fixes the lower body.
   - Style mode (v2s): same-computation check as above, 47–53 dB for style, style with two pictures and a
     weight, style with strength and style with ref_in_uncond; cs with the v2s file must be bit-identical
     to cs with the v2a file. Speed with Block Compile 7.05 s, the same as cs.
@@ -405,7 +418,8 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - by eye: two characters with swapped colors in two touching boxes keep their hair and eye colors.
 - Results of the first test (2026-12-05): two and three characters, touching, overlapping and small boxes, 3 seeds
   each; hair and eye colors held in every image, small items mixed where boxes overlap and on small far-apart
-  figures; `grow` 1 + `feather` 3 let a hair clip leak across touching boxes on 3 of 3 seeds. Sampling +3% against
+  figures; `grow` 1 + `feather` 3 let a hair clip leak across touching boxes on 3 of 3 seeds. `weight_n` drops
+  fast: at 0.5 only the character's hair color was left. Sampling +3% against
   SnapRef Moss with the same pictures (0.559 -> 0.578 s per step, two pictures), the same K/V memory.
 - `bboxes` carries `forceInput`. The frontend registers `BOUNDING_BOX` as a widget (a one-box x/y/width/height
   editor); without `forceInput` the Vue node UI (Nodes 2.0) showed that editor and the graph would not run
@@ -463,6 +477,9 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   every prompt change would re-run Block Compile (new clone, new compile).
 - CFG above 1: a 4-D cond and a 3-D uncond don't batch together; 3.67 s to 4.68 s at CFG 4.5 (er_sde 30 steps,
   Spectrum, Block Compile, 2B).
+- With Block Compile the first switch between prompts with and without negative weights recompiles once
+  (2–4 s); after that about +0.08 s per image on 2B and none measurable on 2.9B (Turbo, 8 steps, 1024²).
+- `strength` 0 is not the same as `enabled` off: the negative's tokens are still appended (at weight 0).
 - Testing across servers: with Block Compile, a fresh server can reuse inductor's on-disk cache from an earlier
   server that traced a different shape, and then gives slightly different images (PSNR 23–28 dB, both fine)
   than a fresh server did before. Seen with and without this node. Bit-identity checks between servers are
@@ -604,6 +621,7 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
     people in one picture give two bodies in two colors.
   - `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the
     pose in 6 of 6 pictures, the OpenPose picture fed directly in 2 of 6. Look at the pictures.
+- Runs on the CPU (numpy), 1–2 s per picture.
 - The rasterizer packs quantized inverse depth and the face id into one int64 per pixel (`_FID_BITS`, `_Z_SCALE`).
   Until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its outline hull is about 55k faces, so from
   the 3rd person on ids wrapped into other bodies' faces: outlines vanished and the 4th/5th body was smeared with
@@ -703,7 +721,9 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   - Mirror: mirrored bone positions equal the reflected originals (0.0 mm). Undo restores the pose.
   - `gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102), each pose through this node and
     through its `openpose` output → OpenPose to 3D Body: `sheet_reach.jpg`, `sheet_behind.jpg`,
-    `sheet_leanback.jpg`, `sheet_stride34.jpg`. Look at the pictures.
+    `sheet_leanback.jpg`, `sheet_stride34.jpg`. Look at the pictures. The control picture always shows the
+    pose as set, but the LLLite follows depth only partly: an arm pointing at the camera came out 1 of 2 (0 of 2
+    through OpenPose to 3D Body), hands behind the back 2 of 2 either way, a lean back 0 of 2 either way.
   Done 2026-12-04.
 - Check of `pose3d_in` (2026-12-04, `output/pose3d_link_20261204`): `nodecheck.py` (following: the picture and
   mask equal OpenPose to 3D Body's, at the input's size; edited: the widget's pose; no input: the old tuple return).
