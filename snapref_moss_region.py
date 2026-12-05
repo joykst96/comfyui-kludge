@@ -74,7 +74,7 @@ def _pack():
     gone = [f"{p}.{a}" for p, names in _NEEDED.items() for a in names if not hasattr(found[p], a)]
     if gone:
         raise RuntimeError(f"SnapRef Moss Region: the installed SnapRef Moss pack has changed ({', '.join(gone)} "
-                           "missing). This node was made for commit 24d0564; see MAINTENANCE.md.")
+                           "missing). This node was made for commit 24d0564; see https://github.com/joykst96/comfyui-kludge/blob/main/MAINTENANCE.md")
     p = _Pack()
     p.SN, p.RT, p.A, p.L = found["nodes"], found["core.runtime"], found["core.attn"], found["core.lora"]
     p.AD, p.IM = found["core.adapter"], found["core.imaging"]

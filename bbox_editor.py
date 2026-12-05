@@ -32,12 +32,12 @@ def _core():
         from comfy_extras import nodes_bounding_boxes as core
     except Exception as e:  # moved or renamed in a ComfyUI update
         raise RuntimeError("Bounding Box Editor needs ComfyUI's comfy_extras/nodes_bounding_boxes.py "
-                           f"(Create Bounding Boxes) and could not import it: {e}. See MAINTENANCE.md.") from e
+                           f"(Create Bounding Boxes) and could not import it: {e}. See https://github.com/joykst96/comfyui-kludge/blob/main/MAINTENANCE.md") from e
     missing = [n for n in ("boxes_from_input", "boxes_to_regions", "fractions_to_bbox_frame", "build_elements",
                            "render_preview", "_bg_from_image") if not hasattr(core, n)]
     if missing:
         raise RuntimeError("Bounding Box Editor: ComfyUI's nodes_bounding_boxes.py has changed "
-                           f"({', '.join(missing)} missing). See MAINTENANCE.md.")
+                           f"({', '.join(missing)} missing). See https://github.com/joykst96/comfyui-kludge/blob/main/MAINTENANCE.md")
     return core
 
 
