@@ -315,7 +315,9 @@ class KludgeSnapRefMossRegion:
                 "model": ("MODEL",),
                 "vae": ("VAE",),
                 "adapter": (_adapter_choices(), {"tooltip": "SnapRef Moss adapter (models/snapref_moss)"}),
-                "bboxes": ("BOUNDING_BOX", {"tooltip": "bboxes output of Create Bounding Boxes"}),
+                # forceInput: the frontend draws BOUNDING_BOX as a one-box x/y/width/height editor otherwise
+                # (Nodes 2.0 then loses the link); core nodes taking bboxes use force_input=True too.
+                "bboxes": ("BOUNDING_BOX", {"forceInput": True, "tooltip": "bboxes output of Create Bounding Boxes"}),
                 "width": ("INT", {"default": 1024, "min": 16, "max": 16384, "step": 16,
                                   "tooltip": "the width set on Create Bounding Boxes (the image width)"}),
                 "height": ("INT", {"default": 1024, "min": 16, "max": 16384, "step": 16,

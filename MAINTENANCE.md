@@ -406,6 +406,11 @@ Same forecaster, window rule and sampler wrapper; `_H3` in `spectrum.py` is the 
   each; hair and eye colors held in every image, small items mixed where boxes overlap and on small far-apart
   figures; `grow` 1 + `feather` 3 let a hair clip leak across touching boxes on 3 of 3 seeds. Sampling +3% against
   SnapRef Moss with the same pictures (0.559 -> 0.578 s per step, two pictures), the same K/V memory.
+- `bboxes` carries `forceInput`. The frontend registers `BOUNDING_BOX` as a widget (a one-box x/y/width/height
+  editor); without `forceInput` the Vue node UI (Nodes 2.0) showed that editor and the graph would not run
+  (2026-12-05). Core nodes that take bboxes use `force_input=True` the same way. Checked on frontend 1.58.5: in
+  Nodes 2.0 the input is a plain socket, workflows saved before the change load with their values in place, and
+  the image is bit-identical to the run before the change.
 - Not tried: Spectrum together with it, SFT, other resolutions than 1024², boxes from another canvas size.
 
 ## NegPip — class-level hook on Anima's text embedding, an attn2_patch in the DiT cross-attention
