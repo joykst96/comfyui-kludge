@@ -328,3 +328,6 @@ comfy-cli through uvx, `node validate` and `node pack`:
   The same esbuild command without `--minify` gives the same 445 exports (r187); the minified build from it was
   byte-identical to the 0.1.5 file, so both come from the same source. Browser check with the new file: the body
   loads, a ring drag turns the elbow, Load input and a run work, no console errors from the pack.
+- 2026-12-06, 0.1.7 (Pose Editor box pick and group move, 3D Pose Editor toolbar styled like the 2D one): 29 files.
+  0.1.6 was still Pending; a published version's files cannot be replaced (the Registry API's PUT on a version
+  changes only its changelog and deprecation, DELETE unpublishes it), so the changes went out as a new version.
