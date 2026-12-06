@@ -220,6 +220,12 @@ MiniMax H3 (2026-11-18):
   at tolerance 0.8 (17.3° at 0.9, 18.5° at 0.7), 8% of bones off by more than 45°; left flat 29.7° and 25%.
   `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the pose in 6
   of 6 pictures, the OpenPose picture fed directly in 2 of 6.
+- Where the lift breaks (2026-12-06, `output/role_ref_kv_pose_20261206/kludge_route.py`, keypoints placed by hand on 5
+  GPT illustrations, render outline 2 px → black lines → Anima Role Ref KV, seeds 101/102): only the jump with arms up
+  came out as drawn (2 of 10). A side-view runner's front arm folded to the face; lying prone facing the camera
+  became a body lying on its side; legs crossed on the floor tangled and the feet left the frame; a head turned back
+  over the shoulder nodded down so the face was hidden. All are poses whose limbs or trunk lie along the view axis.
+  Earlier 7 near-frontal poses: 14 of 14.
 - Face id bits (`output/pose3d_fid_20261204`): until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its
   outline hull is about 55k faces, so from the 3rd person on ids wrapped into other bodies' faces: outlines vanished
   and the 4th/5th body was smeared with other faces' colors. Now 23 id bits and 40 depth bits (steps of 2^-36 in
