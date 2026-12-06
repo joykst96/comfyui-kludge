@@ -189,6 +189,12 @@ MiniMax H3 (2026-11-18):
   - Three poses saved with the first female preset draw the same picture, pixel for pixel, after the preset change.
   - Browser: double-click hides a joint (the output and the 3D body leave it out); `width` change rescales and
     centers the pose; an API prompt with missing joints (`null`) draws the rest.
+- Box pick and group move (2026-12-06, browser, kludge-only side server): a box over one arm picked shoulder, elbow
+  and wrist (white rings); dragging the elbow moved the three by the same offset and nothing else, one Undo step,
+  Undo restored the pose exactly; dragged far left, the group stopped with its leftmost joint at x 0 and kept its
+  shape; a click on empty space cleared the pick; two people's hips picked with box + Shift box (Shift sent through
+  synthetic pointer events, the browser tool's drag has no modifier) moved together; a drag on an unpicked joint
+  still moves that joint alone and clears the pick. No console errors.
 
 ## OpenPose to 3D Body
 

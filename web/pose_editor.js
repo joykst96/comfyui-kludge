@@ -144,7 +144,8 @@ class PoseEditor {
     this.undoStack = [];
     this.redoStack = [];
     this.selected = 0; // selected person index, -1 for none
-    this.drag = null; // {kind: "joint" | "person", person, joint, start, orig, moved}
+    this.drag = null; // {kind: "joint" | "person" | "group" | "box", person, joint, start, orig, moved}
+    this.multi = []; // joints picked with a box drag: [[person, joint], ...]
     this.hover = null; // [person, joint]
     this.bgImage = null;
     this.bgKey = "";
@@ -280,6 +281,7 @@ class PoseEditor {
     };
     this.selected = this.state.people.length ? 0 : -1;
     this.drag = null;
+    this.multi = [];
     this.draw();
   }
 
@@ -303,6 +305,7 @@ class PoseEditor {
     if (ww) ww.value = s.width;
     if (hw) hw.value = s.height;
     if (this.selected >= this.state.people.length) this.selected = this.state.people.length - 1;
+    this.multi = [];
     this.changed();
   }
 
@@ -347,6 +350,7 @@ class PoseEditor {
     const i = this.selected >= 0 ? this.selected : this.state.people.length - 1;
     this.state.people.splice(i, 1);
     this.selected = Math.min(i, this.state.people.length - 1);
+    this.multi = [];
     this.changed();
   }
 
@@ -365,6 +369,7 @@ class PoseEditor {
     this.pushUndo();
     this.state.people = [templatePerson(this.state.width, this.state.height, this.state.body)];
     this.selected = 0;
+    this.multi = [];
     this.changed();
   }
 
@@ -478,19 +483,41 @@ class PoseEditor {
     this.syncSize();
     const pt = this.toPose(e);
     const h = this.hit(pt) ?? this.hitBone(pt);
+    this.canvas.setPointerCapture(e.pointerId);
     if (!h) {
-      this.selected = -1;
+      // empty space: drag a box to pick joints (Shift adds to the picked ones); a plain click clears
+      this.drag = { kind: "box", start: pt, end: pt, add: e.shiftKey, moved: false };
       this.draw();
       return;
     }
+    if (h.joint >= 0 && !e.shiftKey && this.isPicked(h.person, h.joint) && this.multi.length > 1) {
+      const orig = this.multi.map(([i, k]) => this.state.people[i]?.[k]?.slice()).filter(Boolean);
+      this.drag = { kind: "group", start: pt, picks: this.multi.slice(), orig, before: this.snapshot(), moved: false };
+      this.draw();
+      return;
+    }
+    this.multi = [];
     this.selected = h.person;
     const person = this.state.people[h.person];
     this.drag = {
       kind: e.shiftKey || h.joint < 0 ? "person" : "joint", person: h.person, joint: h.joint, start: pt,
       orig: person.map((q) => q && q.slice()), before: this.snapshot(), moved: false,
     };
-    this.canvas.setPointerCapture(e.pointerId);
     this.draw();
+  }
+
+  isPicked(i, k) {
+    return this.multi.some(([a, b]) => a === i && b === k);
+  }
+
+  // Joints inside the box from a to b (pose pixels).
+  jointsIn(a, b) {
+    const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+    const out = [];
+    this.state.people.forEach((p, i) => p.forEach((q, k) => {
+      if (q && q[0] >= x0 && q[0] <= x1 && q[1] >= y0 && q[1] <= y1) out.push([i, k]);
+    }));
+    return out;
   }
 
   onMove(e) {
@@ -498,7 +525,7 @@ class PoseEditor {
     if (!this.drag) {
       const h = this.hit(pt);
       const key = h ? [h.person, h.joint] : null;
-      const cursor = h ? (e.shiftKey ? "move" : "grab") : this.hitBone(pt) ? "move" : "default";
+      const cursor = h ? (e.shiftKey ? "move" : "grab") : this.hitBone(pt) ? "move" : "crosshair";
       if (this.canvas.style.cursor !== cursor) this.canvas.style.cursor = cursor;
       if (String(key) !== String(this.hover)) {
         this.hover = key;
@@ -509,9 +536,27 @@ class PoseEditor {
     e.stopPropagation();
     const d = this.drag;
     const { width: W, height: H } = this.state;
-    const dx = pt[0] - d.start[0], dy = pt[1] - d.start[1];
+    let dx = pt[0] - d.start[0], dy = pt[1] - d.start[1];
     if (!d.moved && Math.hypot(dx, dy) * this.view.scale < 2) return;
     d.moved = true;
+    if (d.kind === "box") {
+      d.end = pt;
+      this.draw();
+      return;
+    }
+    if (d.kind === "group") {
+      // move the picked joints together, keeping all of them inside the picture
+      const xs = d.orig.map((o) => o[0]), ys = d.orig.map((o) => o[1]);
+      dx = this.clamp(dx, -Math.min(...xs), W - Math.max(...xs));
+      dy = this.clamp(dy, -Math.min(...ys), H - Math.max(...ys));
+      d.picks.forEach(([i, k], n) => {
+        const o = d.orig[n];
+        if (o && this.state.people[i]) this.state.people[i][k] = [r1(o[0] + dx), r1(o[1] + dy), o[2]];
+      });
+      this.canvas.style.cursor = "grabbing";
+      this.draw();
+      return;
+    }
     const person = this.state.people[d.person];
     if (d.kind === "joint") {
       const o = d.orig[d.joint];
@@ -529,6 +574,14 @@ class PoseEditor {
     this.drag = null;
     try { this.canvas.releasePointerCapture(e.pointerId); } catch { /* already released */ }
     this.canvas.style.cursor = "default";
+    if (d.kind === "box") {
+      const got = d.moved ? this.jointsIn(d.start, d.end) : [];
+      this.multi = d.add ? [...this.multi, ...got.filter(([i, k]) => !this.isPicked(i, k))] : got;
+      const owners = new Set(this.multi.map(([i]) => i));
+      if (!d.add || owners.size) this.selected = owners.size === 1 ? [...owners][0] : -1;
+      this.draw();
+      return;
+    }
     if (d.moved) {
       this.notice = "";
       this.undoStack.push(d.before);
@@ -617,6 +670,13 @@ class PoseEditor {
         if (!q) return;
         const hov = this.hover && this.hover[0] === i && this.hover[1] === k;
         const r = hov ? rad * 1.5 : rad;
+        if (this.isPicked(i, k)) {
+          ctx.beginPath();
+          ctx.arc(X(q[0]), Y(q[1]), r + 3, 0, Math.PI * 2);
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
         ctx.beginPath();
         ctx.arc(X(q[0]), Y(q[1]), r, 0, Math.PI * 2);
         if (q[2] === 0) {
@@ -635,6 +695,18 @@ class PoseEditor {
       });
     });
 
+    const box = this.drag?.kind === "box" && this.drag.moved ? this.drag : null;
+    if (box) {
+      const x0 = X(Math.min(box.start[0], box.end[0])), y0 = Y(Math.min(box.start[1], box.end[1]));
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "rgba(255,255,255,0.85)";
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      ctx.lineWidth = 1;
+      ctx.fillRect(x0, y0, Math.abs(box.end[0] - box.start[0]) * scale, Math.abs(box.end[1] - box.start[1]) * scale);
+      ctx.strokeRect(x0 + 0.5, y0 + 0.5, Math.abs(box.end[0] - box.start[0]) * scale, Math.abs(box.end[1] - box.start[1]) * scale);
+      ctx.setLineDash([]);
+    }
+
     this.undoBtn.disabled = !this.undoStack.length;
     this.redoBtn.disabled = !this.redoStack.length;
     this.undoBtn.style.opacity = this.undoBtn.disabled ? "0.45" : "1";
@@ -649,8 +721,9 @@ class PoseEditor {
       this.info.title = this.notice;
     } else if (!this.info.textContent.startsWith("Background") || !hasBg) {
       const hv = this.hover ? `${JOINT_NAMES[this.hover[1]]} (person ${this.hover[0] + 1}) · ` : "";
-      this.info.textContent = `${hv}${W}×${H}, ${this.state.people.length} people · drag a joint · drag a bone `
-        + "(or Shift+drag) moves a person · double-click hides a joint";
+      const picked = this.multi.length ? `${this.multi.length} joints picked: drag one to move them · ` : "";
+      this.info.textContent = `${hv}${picked}${W}×${H}, ${this.state.people.length} people · drag a joint · drag a bone `
+        + "(or Shift+drag) moves a person · drag empty space to pick joints (Shift adds) · double-click hides a joint";
     }
   }
 }

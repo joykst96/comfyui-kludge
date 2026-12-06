@@ -319,6 +319,9 @@ Written from the idea only; checks are against the core model (same output witho
   because `pose3d.decode_openpose` attaches each joint to the nearest parent joint. It never moves existing people;
   saved poses are not re-placed.
 - Background pictures go to `input/kludge_pose/` through the normal upload route and are shown only in the editor.
+- Box pick (`multi`, `[[person, joint], ...]`): kept only in the editor, not in the value; cleared by setValue,
+  Undo / Redo, Reset and − Person, since their indices may no longer exist. A group drag clamps the shared offset so
+  every picked joint stays inside the picture (a single joint drag clamps that joint); it pushes one Undo step.
 - The picture: limbs as filled ellipses in 0.6 x the limb color, joints as radius-4 discs in the exact keypoint
   color on top, no antialiasing, pixel centers at +0.5. The decode relies on the exact disc colors: rerun the decode
   check if the drawing changes.

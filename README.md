@@ -98,7 +98,8 @@ Pose Editor → OpenPose to 3D Body → (3D Pose Editor) → LLLite
 ![An OpenPose picture of a seated pose, the 3D body made from it, and the Anima picture drawn with the LLLite](docs/pose3d_chain.webp)
 
 **Pose Editor** (`KludgePoseEditor`) — draw an OpenPose picture by dragging the joints of a skeleton in the node.
-Drag a bone (or Shift+drag) to move a person, double-click a joint to leave it out. Body presets Female, Male and
+Drag a bone (or Shift+drag) to move a person, double-click a joint to leave it out. Drag a box over empty space
+to pick several joints (Shift adds more, even from other people), then drag any picked one to move them together. Body presets Female, Male and
 Child; pick the same `body_type` in OpenPose to 3D Body. Keep people apart: + Person finds free space and turns
 the status line red when there is none.
 
