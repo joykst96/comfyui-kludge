@@ -317,7 +317,7 @@ comfy-cli through uvx, `node validate` and `node pack`:
   such lines in `pose3d.py` / `pose3d_editor.py` were split before this release, and 96 outputs (4 pictures x 4
   bodies, 3D Body and 3D Pose Editor) hashed the same before and after.
 - 2026-12-06, 0.1.6 (Bounding Box Editor, SnapRef Moss Region, Korean tooltips, 3D Pose Editor Load input;
-  three.js bundle no longer minified): 29 files. 0.1.5 stayed Pending for a day and then turned Flagged with no
+  three.js bundle no longer minified): 29 files. 0.1.5 was Pending after its upload and Flagged when checked a day later, with no
   reason given; the Registry's scanner flags obfuscated code, so the minified three.js bundle was the likely cause.
   The same esbuild command without `--minify` gives the same 445 exports (r187); the minified build from it was
   byte-identical to the 0.1.5 file, so both come from the same source. Browser check with the new file: the body
