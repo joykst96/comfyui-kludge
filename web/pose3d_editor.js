@@ -234,29 +234,36 @@ class Pose3DEditor {
 
     this.root = el("div", {}, { display: "flex", flexDirection: "column", width: "100%", height: "100%" });
     this.panel = el("div", {}, {
-      display: "flex", flexDirection: "column", width: "100%", height: "100%", gap: "2px", boxSizing: "border-box",
+      display: "flex", flexDirection: "column", width: "100%", height: "100%", gap: "4px", boxSizing: "border-box",
     });
+    // same look as the 2D Pose Editor's and Bounding Box Editor's toolbars
+    const btnStyle = {
+      padding: "2px 6px", fontSize: "11px", cursor: "pointer", borderRadius: "4px",
+      border: "1px solid var(--border-color, #555)", background: "var(--comfy-input-bg, #222)",
+      color: "var(--input-text, #ddd)",
+    };
     this.root.append(this.panel);
     const bar = el("div", {}, { display: "flex", flexWrap: "wrap", gap: "3px", alignItems: "center" });
     const btn = (label, title, fn) => {
-      const b = el("button", { textContent: label, title }, { fontSize: "11px", padding: "1px 6px", cursor: "pointer" });
+      const b = el("button", { textContent: label, title, type: "button" }, btnStyle);
       b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
       bar.append(b);
       return b;
     };
-    btn("Undo", "Undo the last change", () => this.doUndo());
+    this.undoBtn = btn("Undo", "Undo the last change", () => this.doUndo());
     this.modeBtn = btn("Turn", "Turn joints / move the selected person (pelvis)", () => this.toggleMode());
     btn("Reset pose", "Rest pose for the selected person", () => this.resetPose());
     btn("Mirror", "Mirror the selected person's pose left/right", () => this.mirror());
     btn("Reset view", "Default camera (the input's camera for a pose from pose3d_in)", () => this.resetView());
-    this.bodySel = el("select", { title: "Body of the selected person, and of new people" }, { fontSize: "11px" });
+    this.bodySel = el("select", { title: "Body of the selected person, and of new people" },
+      { ...btnStyle, padding: "1px 2px" });
     this.bodySel.addEventListener("change", () => this.setBody(this.bodySel.value));
     bar.append(this.bodySel);
     btn("+ Person", "Add a person with the chosen body", () => this.addPerson(this.bodySel.value));
     btn("Delete", "Delete the selected person", () => this.deletePerson());
     bar.append(el("span", { textContent: "fov" }, { fontSize: "11px", opacity: "0.7", marginLeft: "4px" }));
     this.fov = el("input", { type: "number", min: "10", max: "90", step: "1", title: "Vertical field of view (degrees)" },
-      { width: "44px", fontSize: "11px" });
+      { ...btnStyle, cursor: "text", width: "44px", padding: "1px 4px" });
     this.fov.addEventListener("change", () => {
       this.pushUndo();
       this.state.camera.fov = Math.min(90, Math.max(10, Number(this.fov.value) || 36));
@@ -268,9 +275,9 @@ class Pose3DEditor {
     // shown while pose3d_in is connected
     this.inBar = el("div", {}, { display: "none", gap: "6px", alignItems: "center", fontSize: "11px" });
     this.inLabel = el("span");
-    this.followBtn = el("button", { textContent: "Load input",
+    this.followBtn = el("button", { textContent: "Load input", type: "button",
       title: "Run only the nodes that feed pose3d_in, show their pose here and follow the input again" },
-    { fontSize: "11px", padding: "1px 6px", cursor: "pointer" });
+    { ...btnStyle, flex: "0 0 auto" });
     this.followBtn.addEventListener("click", (e) => { e.stopPropagation(); this.loadInput(); });
     this.inBar.append(this.inLabel, this.followBtn);
 
@@ -283,6 +290,7 @@ class Pose3DEditor {
     });
     this.panel.append(bar, this.inBar, this.wrap, this.info);
     this.info.textContent = "Loading three.js and the MHR body...";
+    this.updateUndo();
     this.resizeObserver = new ResizeObserver(() => this.layout());
     this.resizeObserver.observe(this.wrap);
     this.ready = this.init().catch((err) => {
@@ -403,6 +411,7 @@ class Pose3DEditor {
   pushUndo() {
     this.undo.push(JSON.stringify(this.syncState()));
     if (this.undo.length > UNDO_LIMIT) this.undo.shift();
+    this.updateUndo();
   }
 
   doUndo() {
@@ -414,6 +423,12 @@ class Pose3DEditor {
     if (follow === undefined) delete this.state.follow_input; else this.state.follow_input = follow;
     this.rebuild(sel);
     this.changed();
+    this.updateUndo();
+  }
+
+  updateUndo() {
+    this.undoBtn.disabled = !this.undo.length;
+    this.undoBtn.style.opacity = this.undoBtn.disabled ? "0.45" : "1";
   }
 
   // ---- scene -------------------------------------------------------------------------------------------------
@@ -612,6 +627,7 @@ class Pose3DEditor {
     };
     if (JSON.stringify(this.state.camera) !== before) {
       this.undo.push(JSON.stringify({ ...this.syncState(), camera: JSON.parse(before) }));
+      this.updateUndo();
       this.changed();
     }
   }
