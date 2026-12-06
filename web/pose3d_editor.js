@@ -14,7 +14,7 @@ import { api } from "../../scripts/api.js";
 const NODE = "KludgePose3DEditor";
 const INPUT = "pose3d_in";
 const WIDGET_TYPE = "KLUDGE_POSE3D";
-const THREE_URL = new URL("./vendor/three/three.bundle.min.mjs", import.meta.url).href;
+const THREE_URL = new URL("./vendor/three/three.bundle.mjs", import.meta.url).href;
 const DEFAULT_CAMERA = { pos: [0, 0.95, 3.4], target: [0, 0.88, 0], fov: 36 };
 const UNDO_LIMIT = 100;
 const DEFAULT_COLORS = ["#d6a85f", "#4fd0e0", "#d050d0", "#70d060"];

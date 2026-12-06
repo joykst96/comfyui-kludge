@@ -129,7 +129,7 @@ Parts follow other projects' code, whose licenses are kept:
 - `snapref.py`, `snapref_moss_region.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
   each file's header lists what was taken and changed. `snapref_moss_region.py` imports the SnapRef Moss pack at run
   time instead of copying it.
-- `web/vendor/three/three.bundle.min.mjs`: three.js r187 with OrbitControls and TransformControls (MIT,
+- `web/vendor/three/three.bundle.mjs`: three.js r187 with OrbitControls and TransformControls (MIT,
   `web/vendor/three/LICENSE`), unchanged.
 
 Everything else is this pack's own code. NegPip and the pose editors were written from the idea only, without

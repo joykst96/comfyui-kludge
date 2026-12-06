@@ -384,9 +384,10 @@ Written from the idea only; checks are against the core model (same output witho
 
 - Front end `web/pose3d_editor.js`, input type `KLUDGE_POSE3D` (see Testing in general). The value is the JSON in
   `pose3d_editor.py`'s docstring, the fifth entry of `widgets_values`.
-- three.js is `web/vendor/three/three.bundle.min.mjs` (r187 + OrbitControls + TransformControls; rebuild steps in
+- three.js is `web/vendor/three/three.bundle.mjs` (r187 + OrbitControls + TransformControls; rebuild steps in
   that folder's README), imported only when a node is made. Keep it `.mjs`: ComfyUI imports every `.js` under the
-  web folder at startup. After updating three, rerun the checks (TransformControls is not an Object3D since r169;
+  web folder at startup. Keep it unminified: the Registry flagged 0.1.5, whose bundle was minified (the scanner
+  flags obfuscated code; its rules are private, so that is the likely cause, not a known one). After updating three, rerun the checks (TransformControls is not an Object3D since r169;
   the editor adds `getHelper()` to the scene).
 - The browser gets the body from `GET /kludge/pose3d/mesh?body=...` (gzip JSON from the `Rig` the renderer uses) and
   the list from `GET /kludge/pose3d/bodies`. An unknown body name falls back to the first type on both sides.
