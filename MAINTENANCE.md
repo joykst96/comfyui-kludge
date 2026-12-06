@@ -170,6 +170,11 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
 - Replaces `comfy.ldm.cosmos.predict2.Attention.forward` for the whole process on the node's first run and gives
   the class defaults (`_ksr_state = None` …); modules without state fall through to the original. If another pack
   replaces the same method, the one installed last wraps the other.
+- A pack that sets `forward` on the attention *instances* hides the class patch for good. Anima Role Ref KV
+  (AnticPan, node 3.2.3) does this on every `self_attn` and leaves it there: after one Role Ref KV run, any later
+  SnapRef run on that server records no reference and stops with `'NoneType' object is not subscriptable` at the
+  `sizes = …` line right after the `_encode_reference` calls. SnapRef first, then Role Ref KV, works (Role Ref KV captures the patched
+  method). Until the node detects this, restart the server between them (2026-12-06, NOTES.md).
 - Right after installing the patch the node calls `torch.compiler.reset()`. Blocks compiled earlier in the session
   have the original forward inlined and dynamo has no guard for a replaced class method: without the reset they
   silently never read the reference. Costs one more compile per session.

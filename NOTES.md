@@ -119,6 +119,17 @@ MiniMax H3 (2026-11-18):
   apart, though small items (glasses, eye color) still wander. Pictures of one style add up in strength (three at
   weight 0.35 look like one at weight 1); beyond one or two the faces and skin tones of the style pictures start to
   show. A full-body view among the pictures fixes the lower body.
+- Anima Role Ref KV on the same server (2026-12-06, a reference comparison run): the first SnapRef job after the Role
+  Ref KV jobs stopped with `'NoneType' object is not subscriptable` (`sizes = …` in the wrapper). Role Ref KV's
+  `hook.py` sets `attn.forward` per instance on every block and never removes it, so the class-level patch is never
+  called and no reference is recorded. A fresh server with SnapRef first and Role Ref KV after ran 64 + 64 images
+  without error. Applying both on one model was already known not to work (server abort in one order, reference
+  ignored in the other).
+- Against Role Ref KV as a character reference (2026-12-06, 8 GPT-made characters × 4 scenes × 2 seeds, default
+  setup): all three (SnapRef, Role Ref KV v2.0, v3.1) kept every character recognisable. SnapRef follows the prompt's
+  outfit change less (beach bikini with nothing of the reference outfit left: 9/16, v2.0 15/16, v3.1 13/16) and drew
+  "from above, lying on bed" upside down 15/16 (Role Ref KV 0/16); it kept small marks better (a star under the eye
+  4/4, Role Ref KV drew an X) and the watercolor style more strongly. 4.23 s against 6.18 / 6.85 s (none 3.68 s).
 
 ## SnapRef Moss Region
 
