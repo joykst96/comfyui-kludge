@@ -226,6 +226,13 @@ MiniMax H3 (2026-11-18):
   became a body lying on its side; legs crossed on the floor tangled and the feet left the frame; a head turned back
   over the shoulder nodded down so the face was hidden. All are poses whose limbs or trunk lie along the view axis.
   Earlier 7 near-frontal poses: 14 of 14.
+  Hand-correcting the lifted pose the way the 3D Pose Editor would (`pose3d_fix.py`: per-bone depth sign or depth
+  step, head yaw/pitch, one 2D neck move, camera back 0.5 m; rendered through `3D Pose Editor` with 3D keypoints)
+  brought it to 8 of 10, cross-legged half right (knees not spread). What the lift got wrong: depth steps are near 0
+  when a bone is drawn at full length even if the body lies along the view axis (prone body came out on its side),
+  so the sign heuristics have nothing to work with; a profile with one eye/ear left the head at rest (facing the
+  camera); a neck keypoint drawn high above the shoulders makes the shoulders shrug around the head. Turning the head
+  alone 70° over the shoulder still came out bowed in Anima; 45° with the chin up 15° showed the face.
 - Face id bits (`output/pose3d_fid_20261204`): until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its
   outline hull is about 55k faces, so from the 3rd person on ids wrapped into other bodies' faces: outlines vanished
   and the 4th/5th body was smeared with other faces' colors. Now 23 id bits and 40 depth bits (steps of 2^-36 in
