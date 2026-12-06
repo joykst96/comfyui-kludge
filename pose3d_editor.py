@@ -15,6 +15,7 @@ The editor poses the same rig the renderer uses, so the picture is what the edit
                "procedural": false}],                         # optional, editor only: see below
    # optional, editor only:
    "follow_input": true,       # false once the user edits while pose3d_in is connected (the input is then ignored)
+                               # until "Load input"
    "home_camera": {...},       # camera of "Reset view" (default DEFAULT_CAMERA)
    "floor_y": 0.0}             # height of the editor's floor grid
 World: metres, Y up, +X the body's left, +Z the body's front (rest pose faces the default camera).
@@ -240,8 +241,9 @@ class KludgePose3DEditor:
             "pose3d_in": ("STRING", {"forceInput": True,
                                      "tooltip": "A 3D pose to start from, e.g. OpenPose to 3D Body's pose3d. While the "
                                                 "editor follows the input, each run renders it (at its own size) and "
-                                                "shows it in the editor. Editing switches to your own pose; "
-                                                "'Follow input' goes back."}),
+                                                "shows it in the editor. 'Load input' runs only the nodes "
+                                                "feeding this input and shows their pose now. Editing switches to "
+                                                "your own pose; 'Load input' goes back."}),
         }}
 
     RETURN_TYPES = ("IMAGE", "MASK", "IMAGE")
@@ -264,5 +266,5 @@ class KludgePose3DEditor:
         out = (img.unsqueeze(0), mask.unsqueeze(0), torch.from_numpy(op).float().div(255.0).unsqueeze(0))
         if not has_in:
             return out
-        # the editor keeps the last input (for "Follow input") and shows it while it follows
+        # the editor shows the input it got while it follows ("Load input" fetches it without a full run)
         return {"ui": {"pose3d_in": [pose3d_in]}, "result": out}

@@ -5,7 +5,8 @@
 // The widget value is the JSON that pose3d_editor.py renders: bone rotations after the bind-local rotation,
 // root offset and camera, in the same rig the renderer uses, so the output picture is what this view shows.
 // With pose3d_in connected (e.g. OpenPose to 3D Body's pose3d) the editor follows the input until you edit; then
-// your pose is rendered and the input ignored until "Follow input" (state.follow_input).
+// your pose is rendered and the input ignored until "Load input" (state.follow_input). "Load input" also runs the
+// nodes feeding pose3d_in on its own, so the pose shows here without running the whole workflow.
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -267,10 +268,10 @@ class Pose3DEditor {
     // shown while pose3d_in is connected
     this.inBar = el("div", {}, { display: "none", gap: "6px", alignItems: "center", fontSize: "11px" });
     this.inLabel = el("span");
-    this.followBtn = el("button", { textContent: "Follow input",
-      title: "Render pose3d_in again from the next run (shows the last input now if there was a run)" },
+    this.followBtn = el("button", { textContent: "Load input",
+      title: "Run only the nodes that feed pose3d_in, show their pose here and follow the input again" },
     { fontSize: "11px", padding: "1px 6px", cursor: "pointer" });
-    this.followBtn.addEventListener("click", (e) => { e.stopPropagation(); this.followInput(); });
+    this.followBtn.addEventListener("click", (e) => { e.stopPropagation(); this.loadInput(); });
     this.inBar.append(this.inLabel, this.followBtn);
 
     this.wrap = el("div", {}, {
@@ -468,11 +469,9 @@ class Pose3DEditor {
     this.inBar.style.display = linked ? "flex" : "none";
     if (!linked) return;
     const follow = this.state.follow_input !== false;
-    this.inLabel.textContent = follow ? "\u25cf Following pose3d_in: each run shows the input here"
+    this.inLabel.textContent = follow ? "\u25cf Following pose3d_in: each run (or Load input) shows the input here"
       : "\u25cf Your edit: runs render this pose, pose3d_in is ignored";
     this.inLabel.style.color = follow ? "#6c6" : "#e9a040";
-    this.followBtn.disabled = follow;
-    this.followBtn.style.opacity = follow ? "0.5" : "1";
   }
 
   // A run sent the input it got (pose3d_editor.py, ui "pose3d_in").
@@ -498,13 +497,99 @@ class Pose3DEditor {
     this.changed({ edit: false });
   }
 
-  followInput() {
+  followInput(text = this.lastInput) {
     this.pushUndo();
     this.state.follow_input = true;
     this.appliedInput = null;
-    if (this.lastInput) this.applyInput(this.lastInput);
+    if (text) this.applyInput(text);
     this.updateInputStatus();
     this.changed({ edit: false });
+  }
+
+  // "Load input": queue only the nodes upstream of pose3d_in, ending in the core "Preview as Text" node
+  // (PreviewAny, an output node, so the server runs the chain without this node's outputs being connected).
+  // Upstream results the server already has are reused from its cache.
+  async loadInput() {
+    if (this.fetching) return;
+    this.fetching = true;
+    this.followBtn.disabled = true;
+    const say = (t) => { this.info.textContent = t; };
+    try {
+      say("Running the nodes that feed pose3d_in...");
+      const text = await this.fetchInput();
+      this.lastInput = text;
+      this.followInput(text);
+      this.updateInfo();
+    } catch (err) {
+      console.warn("[kludge 3D Pose Editor] Load input", err);
+      say(`Load input failed: ${err.message || err}`);
+    } finally {
+      this.fetching = false;
+      this.followBtn.disabled = false;
+    }
+  }
+
+  async fetchInput() {
+    const { output } = await app.graphToPrompt();
+    // this node's id in the prompt: its own id, or "<subgraph path>:<id>" inside a subgraph
+    const id = String(this.node.id);
+    const mine = Object.keys(output).filter((k) => output[k].class_type === NODE && (k === id || k.endsWith(`:${id}`)));
+    const link = mine.length === 1 ? output[mine[0]].inputs?.[INPUT] : null;
+    if (!Array.isArray(link)) throw new Error("pose3d_in has no node feeding it (is it bypassed or muted?)");
+    const prompt = {};
+    const visit = (k) => {
+      if (prompt[k] || !output[k]) return;
+      prompt[k] = output[k];
+      for (const v of Object.values(output[k].inputs || {})) if (Array.isArray(v) && v.length === 2) visit(String(v[0]));
+    };
+    visit(String(link[0]));
+    const helper = `kludge_pose3d_in_${id.replace(/\W/g, "_")}`;
+    prompt[helper] = { class_type: "PreviewAny", inputs: { source: link }, _meta: { title: "3D Pose Editor: Load input" } };
+
+    let done;
+    const result = new Promise((resolve, reject) => { done = { resolve, reject }; });
+    let pid = null;
+    const early = [];  // messages that arrive before /prompt answers
+    const handle = (type, d) => {
+      if (pid == null) { early.push([type, d]); return; }
+      if (d?.prompt_id !== pid) return;
+      if (type === "executed" && d.node === helper) {
+        const t = d.output?.text?.[0];
+        if (typeof t === "string") done.resolve(t); else done.reject(new Error("the input gave no text"));
+      } else if (type === "execution_error") {
+        done.reject(new Error(`${d.node_type || "a node"}: ${d.exception_message || "error"}`));
+      } else if (type === "execution_interrupted") {
+        done.reject(new Error("interrupted"));
+      } else if (type === "execution_success") {
+        // the result normally came with "executed"; history covers a missed message
+        api.fetchApi(`/history/${pid}`).then((r) => r.json()).then((h) => {
+          const t = h?.[pid]?.outputs?.[helper]?.text?.[0];
+          if (typeof t === "string") done.resolve(t); else done.reject(new Error("the input gave no text"));
+        }, done.reject);
+      }
+    };
+    const types = ["executed", "execution_error", "execution_interrupted", "execution_success"];
+    const listeners = types.map((t) => [t, (e) => handle(t, e.detail)]);
+    listeners.forEach(([t, f]) => api.addEventListener(t, f));
+    try {
+      const res = await api.fetchApi("/prompt", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ client_id: api.clientId ?? api.initialClientId, prompt }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok || !body.prompt_id) {
+        const ne = Object.values(body.node_errors || {})[0];
+        const why = ne?.errors?.[0] ? `${ne.class_type}: ${ne.errors[0].message} ${ne.errors[0].details || ""}`
+          : body.error?.message || `HTTP ${res.status}`;
+        throw new Error(why.trim());
+      }
+      pid = body.prompt_id;
+      this.info.textContent = "Waiting for the queue to run the nodes that feed pose3d_in...";
+      early.splice(0).forEach(([t, d]) => handle(t, d));
+      return await result;
+    } finally {
+      listeners.forEach(([t, f]) => api.removeEventListener(t, f));
+    }
   }
 
   applyCamera() {

@@ -404,6 +404,14 @@ Written from the idea only; checks are against the core model (same output witho
   move, camera, fov, reset, mirror, body, add/delete, undo) sets `follow_input` false;
   `width`/`height`/`body_colors` changes and loading the input are not edits. If ComfyUI stops sending cached nodes'
   ui messages, the view updates only on a real run.
+- Load input (`loadInput` / `fetchInput`): takes `app.graphToPrompt().output`, keeps only the nodes upstream of
+  `pose3d_in` and adds core `PreviewAny` ("Preview as Text", an output node; it returns a string input unchanged as
+  ui `text`) under the id `kludge_pose3d_in_<node id>`, POSTs that to `/prompt` with the page's client id and waits
+  for that prompt's `executed` (falls back to `/history/<id>` on `execution_success`; rejects on
+  `execution_error` / `execution_interrupted`). It needs: `PreviewAny` passing strings through as they are (if it
+  starts to reformat them, JSON.parse fails and the button says so), partial prompts staying valid, and the
+  editor's prompt id being its node id or ending in `:<id>` (inside a subgraph; not tested). It goes through the
+  normal queue, so it waits behind a running job and shows up in the queue list.
 - Mirror assumes an X-symmetric rig with `l_`/`r_` pairs (exact on MHR).
 - Untested: many nodes at once (one WebGL context each; browsers allow about 16).
 - Check (scripts in `output/pose3d_editor_20261204`, `output/pose3d_link_20261204`):
@@ -412,7 +420,7 @@ Written from the idea only; checks are against the core model (same output witho
   - `nodecheck.py`: following, the picture and mask equal OpenPose to 3D Body's; edited, the widget's pose; no input,
     the old return.
   - Browser: joint rings, orbit, wheel zooms the view (not the graph); Run → Preview Image matches the view; edit →
-    orange line and the next run renders the edit; Follow input → next run equals the first bit for bit; states
+    orange line and the next run renders the edit; Load input (was Follow input) → next run equals the first bit for bit; states
     survive `serialize()` → `loadGraphData()`; an old workflow without `pose3d_in` renders its own pose. No console
     errors.
 

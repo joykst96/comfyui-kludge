@@ -265,6 +265,16 @@ MiniMax H3 (2026-11-18):
   for bit; an edited pose still renders after reloading (`re_edited_reloaded.png`) and Follow input without a stored
   input switches back on the next run; an old-format workflow loads and renders its own pose (`old_workflow.png`);
   Reset view returns to the input's camera.
+- Load input button (2026-12-06), replacing Follow input: before it the editor saw `pose3d_in` only when the node
+  ran, which needed something connected to its outputs. The node cannot be a partial-run target itself (the server
+  accepts only `OUTPUT_NODE` targets, `execution.validate_prompt`), and making it an output node would render it on
+  every run, so the button queues the upstream chain plus core `PreviewAny`. Browser check (kludge-only server,
+  LoadImage `Pose_1.png` → OpenPose to 3D Body → 3D Pose Editor, nothing on the outputs): the click ran only
+  LoadImage, OpenPose to 3D Body and the helper (history), loaded the pose, set width/height to the input's 512×512;
+  the widget value equals the one a full run (with Preview Image on `image`) leaves, character for character. After
+  a Mirror (orange line) the button went back to following and the same value (283 ms, cached upstream). Errors are
+  shown on the info line: bypassed OpenPose to 3D Body ("pose3d_in has no node feeding it"), a missing image (the
+  validation message), a non-pose picture (OpenPose to 3D Body's "No OpenPose keypoints found"). No console errors.
 
 ## Bounding Box Editor
 

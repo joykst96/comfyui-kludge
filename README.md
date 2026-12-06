@@ -109,7 +109,8 @@ what the guess got wrong. CPU, 1–2 s per picture.
 
 **3D Pose Editor** (`KludgePose3DEditor`) — pose the 3D body directly: click a joint and turn it with the rings,
 orbit, pan and zoom the camera. Outputs `image`, `mask` and an `openpose` picture. With `pose3d_in` connected it
-follows the input until you edit; Follow input goes back. The LLLite follows depth only partly.
+follows the input until you edit; Load input runs just the nodes feeding `pose3d_in` and shows their pose at once,
+no output needs to be connected. The LLLite follows depth only partly.
 
 ## Other
 
