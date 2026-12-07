@@ -413,3 +413,6 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `.send(` outside docs found nothing, and none in the unpacked `node.zip` either (README included); validate passed;
   ruff E701/E702/E703 clean; `tools/check_locales.py` on 18080: ko 13 nodes ok (no tooltip changed since 0.1.7).
   Read `include_status_reason=true` after the publish: the goal is "Passed automated checks" and Active.
+  Result: pushed 11:49 UTC, Actions publish succeeded in under a minute, the version sat at Pending for 60-70 min,
+  then Active with "Passed automated checks" (first Active version since 0.1.4). So the property-form rewrite is
+  enough; no manual review request was needed.
