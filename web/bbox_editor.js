@@ -24,6 +24,55 @@ function el(tag, props = {}, style = {}) {
   return e;
 }
 
+// Python's round() (half to even), so Resolution Selector's size comes out as the node computes it.
+const pyRound = (v) => {
+  const f = Math.floor(v), d = v - f;
+  return d > 0.5 ? f + 1 : d < 0.5 ? f : (f % 2 === 0 ? f : f + 1);
+};
+// comfy_extras/nodes_resolution.py ResolutionSelector.execute; the ratio is the "W:H" at the start of the option.
+function resolutionSelector(node, slot) {
+  const get = (n) => node.widgets?.find((w) => w.name === n)?.value;
+  const m = /^(\d+):(\d+)/.exec(String(get("aspect_ratio") ?? ""));
+  const mp = Number(get("megapixels")), mult = Number(get("multiple")) || 8;
+  if (!m || !mp) return null;
+  const [wr, hr] = [Number(m[1]), Number(m[2])];
+  const scale = Math.sqrt((mp * 1024 * 1024) / (wr * hr));
+  return pyRound(((slot === 0 ? wr : hr) * scale) / mult) * mult;
+}
+
+// The frontend redraws the graph canvas on its own when a widget changes, so poll() from onDrawForeground sees a new
+// Resolution Selector ratio right away; a value set from a script shows on the next redraw.
+// When the input `name` is linked: {value, from} (value null when it cannot be read before a run); else null.
+function linkedValue(node, name) {
+  const input = node.inputs?.find((i) => i.name === name);
+  const graph = node.graph;
+  if (input?.link == null || !graph) return null;
+  let link = graph.getLink?.(input.link) ?? graph.links?.[input.link];
+  for (let hop = 0; link && hop < 16; hop++) {
+    const src = graph.getNodeById(link.origin_id);
+    if (!src) break;
+    const type = src.comfyClass || src.type;
+    if (type === "Reroute") { // the old Reroute node passes its input through
+      const id = src.inputs?.[0]?.link;
+      link = id == null ? null : graph.getLink?.(id) ?? graph.links?.[id];
+      continue;
+    }
+    const from = src.title || type;
+    let value = null;
+    if (type === "ResolutionSelector") value = resolutionSelector(src, link.origin_slot);
+    else if (type === "PrimitiveNode") value = src.widgets?.[0]?.value;
+    else {
+      // Int / PrimitiveInt style nodes: one widget named "value" or named like the output
+      const outName = src.outputs?.[link.origin_slot]?.name;
+      const w = src.widgets?.find((x) => x.name === "value" || x.name === outName);
+      if (w && src.outputs?.length === 1) value = w.value;
+    }
+    value = Number(value);
+    return { value: Number.isFinite(value) && value > 0 ? Math.round(value) : null, from };
+  }
+  return { value: null, from: "unknown" };
+}
+
 function cleanBox(b) {
   const m = b?.metadata && typeof b.metadata === "object" ? b.metadata : {};
   let x = Number(b?.x) || 0, y = Number(b?.y) || 0, w = Number(b?.width) || 0, h = Number(b?.height) || 0;
@@ -160,11 +209,30 @@ class BoxEditor {
     return [find("width"), find("height")];
   }
 
-  // Keep the boxes in place (as fractions of the canvas) when the width / height widgets change.
-  syncSize(recordUndo = true) {
+  // The canvas size: the width / height widgets, or, when those inputs are linked, the value the linked node
+  // gives (read from its widgets when it is a primitive, an Int node or Resolution Selector), else the size the
+  // last run got. {W, H, from}: from is null (widgets), a node title, "last run" or "unknown".
+  targetSize() {
     const [ww, hw] = this.sizeWidgets();
-    const W = Number(ww?.value) || this.state.width;
-    const H = Number(hw?.value) || this.state.height;
+    const out = { W: Number(ww?.value) || this.state.width, H: Number(hw?.value) || this.state.height, from: null };
+    const lw = linkedValue(this.node, "width"), lh = linkedValue(this.node, "height");
+    if (!lw && !lh) return out;
+    const from = [];
+    for (const [key, lv, i] of [["W", lw, 0], ["H", lh, 1]]) {
+      if (!lv) continue;
+      if (lv.value != null) { out[key] = lv.value; from.push(lv.from); } else if (this.runDims) {
+        out[key] = this.runDims[i]; from.push("last run");
+      } else { // keep the size the box JSON was saved with (the last known one)
+        out[key] = key === "W" ? this.state.width : this.state.height; from.push("unknown");
+      }
+    }
+    out.from = [...new Set(from)].join(", ");
+    return out;
+  }
+
+  // Keep the boxes in place (as fractions of the canvas) when the canvas size changes.
+  syncSize(recordUndo = true) {
+    const { W, H } = this.targetSize();
     if (W === this.state.width && H === this.state.height) return false;
     if (recordUndo) this.pushUndo();
     const sx = W / this.state.width, sy = H / this.state.height;
@@ -221,8 +289,8 @@ class BoxEditor {
   restore(snap) {
     this.state = JSON.parse(snap);
     const [ww, hw] = this.sizeWidgets(); // put the widgets back too, so syncSize does not rescale
-    if (ww) ww.value = this.state.width;
-    if (hw) hw.value = this.state.height;
+    if (ww && !linkedValue(this.node, "width")) ww.value = this.state.width;
+    if (hw && !linkedValue(this.node, "height")) hw.value = this.state.height;
     if (this.selected >= this.state.boxes.length) this.selected = this.state.boxes.length - 1;
     this.renderList();
     this.changed();
@@ -431,9 +499,8 @@ class BoxEditor {
     const ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
-    const [ww, hw] = this.sizeWidgets();
-    const Ww = Number(ww?.value) || this.state.width, Hw = Number(hw?.value) || this.state.height;
-    if ((Ww !== this.state.width || Hw !== this.state.height) && !this.drag) this.syncSize(); // changed outside
+    const target = this.targetSize();
+    if ((target.W !== this.state.width || target.H !== this.state.height) && !this.drag) this.syncSize(); // changed outside
     const { width: W, height: H } = this.state;
     const scale = Math.min(cssW / W, cssH / H);
     const offX = (cssW - W * scale) / 2, offY = (cssH - H * scale) / 2;
@@ -503,8 +570,19 @@ class BoxEditor {
     this.highlightRows();
     const b = this.drag?.index >= 0 ? this.state.boxes[this.drag.index] : sel;
     const pos = b ? `${tag(this.state.boxes.indexOf(b))}: ${b.x}, ${b.y}, ${b.width}×${b.height} · ` : "";
-    this.info.textContent = `${pos}${W}×${H}, ${this.state.boxes.length} boxes · drag on empty space draws a box · `
+    const src = target.from === "unknown" ? " (linked size unknown: run once)" : target.from ? ` (from ${target.from})` : "";
+    this.info.textContent = `${pos}${W}×${H}${src}, ${this.state.boxes.length} boxes · drag on empty space draws a box · `
       + "drag a box moves it · drag a handle resizes · later numbers are in front";
+    this.info.style.color = target.from === "unknown" ? "#e9a23b" : "var(--input-text, #ddd)";
+  }
+
+  // Called on every canvas frame: follow a linked size that changed upstream (a Resolution Selector's ratio).
+  poll() {
+    if (this.drag || !this.canvas.clientWidth) return;
+    const { W, H } = this.targetSize();
+    if (W !== this.state.width || H !== this.state.height) {
+      if (this.syncSize()) requestAnimationFrame(() => this.changed());
+    }
   }
 
   // Background picture from the last run (the node's optional background input), like core's editor.
@@ -561,6 +639,17 @@ app.registerExtension({
     node.onExecuted = function (message) {
       const r = onExecuted?.apply(this, arguments);
       editor.setBackgroundFromRun(message?.background_images);
+      const d = message?.dims; // the size the run got; used for linked inputs the editor cannot read
+      if (Array.isArray(d) && d.length >= 2) {
+        editor.runDims = [Number(d[0]), Number(d[1])];
+        if (editor.syncSize()) editor.changed(); else editor.draw();
+      }
+      return r;
+    };
+    const onDrawForeground = node.onDrawForeground;
+    node.onDrawForeground = function () {
+      const r = onDrawForeground?.apply(this, arguments);
+      editor.poll();
       return r;
     };
     const [w, h] = node.size;

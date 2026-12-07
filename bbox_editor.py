@@ -93,6 +93,12 @@ class KludgeBoundingBoxEditor:
             source, W0, H0 = parse_boxes(boxes, width, height)
         except ValueError as e:  # json.JSONDecodeError is a ValueError
             raise ValueError(f"Bounding Box Editor: the boxes value is not valid box JSON: {e}") from e
+        if abs(W0 / H0 - width / height) > 0.01 * (width / height):
+            # Boxes drawn on a canvas of another shape come out stretched (e.g. linked width / height the editor
+            # could not read before a run). The editor takes the run's size afterwards.
+            logger.warning("[Bounding Box Editor] the boxes were drawn on a %dx%d canvas but width / height are %dx%d; "
+                           "they are stretched to the new shape. Check them in the editor and run again.",
+                           W0, H0, width, height)
         # As CreateBoundingBoxes.execute with editor_state = source; fractions of the JSON's own canvas.
         regions = core.boxes_to_regions(source, W0, H0)
         preview = core.render_preview(regions, width, height, core._bg_from_image(background))

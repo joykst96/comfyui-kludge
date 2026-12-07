@@ -19,7 +19,7 @@ Recheck a node after updating anything in its row.
 | Pose Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-04 |
 | OpenPose to 3D Body, 3D Pose Editor | ComfyUI 0.45.0, frontend 1.58.5, MHR v1.2.2, LLLite anima_3dpose_outline_7000 | 2026-12-04 |
 | SnapRef Moss Region | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; SnapRef Moss 24d0564, adapter snapref_moss_v1_pre1 | 2026-12-05 |
-| Bounding Box Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-05 |
+| Bounding Box Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-07 |
 | Korean translations (`locales/ko`) | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-06 |
 
 ## Testing in general
@@ -477,6 +477,15 @@ Written from the idea only; checks are against the core model (same output witho
   `stopPropagation`), or Delete / Backspace would remove the node.
 - Resizing the canvas rescales and rounds the stored pixels (many changes can move an edge a pixel; Undo restores).
   Python does the same rescale for API prompts. Editor colors are its own; the preview keeps core's.
+- Linked `width` / `height`: `linkedValue` in the JS follows the link (`graph.getLink`, old `Reroute` nodes) and reads
+  `PrimitiveNode`'s first widget, a one-output node's `value` widget, or Resolution Selector, whose size it computes
+  with a copy of `ResolutionSelector.execute` in `comfy_extras/nodes_resolution.py` (Python's half-to-even round,
+  the ratio parsed from the start of the option text). Breaks silently if core changes that formula or the option
+  text: the editor shows another shape than the run gets. Python logs a warning when the box JSON's canvas shape
+  differs from `width` / `height`, and the editor takes the run's size (`ui.dims`) afterwards. Other sources show
+  "linked size unknown: run once" until a run.
+- The editor follows an upstream change in `node.onDrawForeground`, so it needs the graph canvas to redraw (it does
+  when a widget changes; a value set from a script shows on the next redraw).
 - Check (`output/legacy_bbox_editor/`):
   - `compare_core.py`: the same boxes through this node and core (as `bboxes` JSON and as `editor_state`): `bboxes`
     and `elements` equal, previews pixel-identical.
@@ -484,6 +493,9 @@ Written from the idea only; checks are against the core model (same output witho
     `width` change with Undo; the value survives reload and `graphToPrompt()`.
   - `moss_run.py`: browser-drawn boxes → Layout Prompt and SnapRef Moss Region give an image bit-identical to the
     same graph with core Create Bounding Boxes.
+  - Linked size: with Resolution Selector linked, `editor.kludgeBoxEditor.targetSize()` over its options, megapixels
+    and multiples equals `ResolutionSelector.execute`; a `GetImageSize` link shows "unknown", then the run's size
+    after `node.onExecuted({dims})`.
 
 ## Translations (`locales/`)
 

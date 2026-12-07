@@ -338,6 +338,18 @@ MiniMax H3 (2026-11-18):
   the saved workflow file (`app.handleFile`). `moss_run.py` (two `obj`, one `text`; `character_boxes` "1, 2"; Base
   int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22): bit-identical, and the image follows the boxes (the
   girl in a red coat left, the boy with a scarf right, HELLO across the top).
+- 2026-12-07, linked width / height. Problem found in use: Resolution Selector (2:3, 9:16, ...) linked to the
+  editor and the latent, while the editor drew a 1024² canvas (it read only its own widgets) and Layout Prompt /
+  SnapRef Moss Region kept 1024² widgets. The boxes were placed as fractions of a square and stretched to the image
+  shape, and SnapRef Moss Region logged "the boxes are for a 1024x1024 canvas but the latent is 59x104 tokens";
+  the girls came out cut off at the bottom. Fix: the editor reads the linked size (Resolution Selector computed in
+  JS), takes the run's `dims` for other sources, and Python warns about a shape mismatch. Checks: Resolution
+  Selector, 8 ratios x 4 megapixels x 3 multiples in the browser, 30 of them compared with Python's
+  `ResolutionSelector.execute`, all equal; 16:9 ↔ 2:3 changes follow on the next redraw (box 01 moved by one pixel
+  after the round trip, the known rounding); `GetImageSize` linked: "unknown" keeps the saved shape, then
+  `onExecuted({dims: [832, 1248]})` takes it; `run()` outputs unchanged for a matching shape, the warning only on a
+  mismatch. With all four nodes on the Resolution Selector (2:3, 1.5 MP → 1024x1536), the sidebar workflow 09
+  gave both girls standing inside their boxes, no Region warning (`output/moss/layout_snapref_00005_.png`).
 
 ## README pictures
 
