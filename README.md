@@ -132,8 +132,9 @@ Parts follow other projects' code, whose licenses are kept:
 - `snapref.py`, `snapref_moss_region.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
   each file's header lists what was taken and changed. `snapref_moss_region.py` imports the SnapRef Moss pack at run
   time instead of copying it.
-- `web/vendor/three/three.bundle.mjs`: three.js r187 with OrbitControls and TransformControls (MIT,
-  `web/vendor/three/LICENSE`), unchanged.
+- `web/vendor/three/three.bundle.mjs`: the parts of three.js r187 the 3D Pose Editor uses, with OrbitControls and
+  TransformControls (MIT, `web/vendor/three/LICENSE`). Its `bind` and `connect` method calls are written in property
+  form (same meaning); `web/vendor/three/README.md` says why and how it is built.
 
 Everything else is this pack's own code. NegPip and the pose editors were written from the idea only, without
 reading other implementations. `pose3d.py` and `tools/make_mhr_assets.py` contain no mesh data: the tool builds the

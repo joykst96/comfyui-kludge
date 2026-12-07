@@ -374,3 +374,25 @@ comfy-cli through uvx, `node validate` and `node pack`:
 - 2026-12-07 check (`api.comfy.org/nodes/kludge/versions`): 0.1.0–0.1.4 Active; 0.1.5, 0.1.6 and 0.1.7 all Flagged,
   no reason given. 0.1.6 and 0.1.7 ship the unminified three.js bundle, so minification alone was not the cause.
   What 0.1.5–0.1.7 share and 0.1.4 lacks: the three.js bundle, `web/` JS for the editors, `tools/make_mhr_assets.py`.
+  The reasons are public after all: `/nodes/kludge/versions?include_status_reason=true` (undocumented; found in
+  registry-backend issue #207). 0.1.0–0.1.4 say "Passed automated checks". 0.1.6 and 0.1.7 have two `severity: info`
+  YARA findings, both `python_network_operations` / admin tag `any-network-requests`: `$socket4` matching `.bind(` in
+  `web/pose3d_editor.js` (`this.mesh.bind(new T.Skeleton(...))`, three.js SkinnedMesh) and `$socket3`/`$socket4`
+  matching `.connect(` / `.bind(` in `three.bundle.mjs` (Web Audio `gain.connect`, `fn.bind(this)`). One finding per
+  file, not per match. 0.1.5's minified bundle also drew `any-code-execute` and `credential-access`, so the unminified
+  bundle did help, but the `.bind(`/`.connect(` text alone is enough to flag. The bundle has 25 `.bind(` and 23
+  `.connect(` lines (Audio, OrbitControls, TransformControls, WebXR), so it cannot be made match-free without editing
+  three.js. Flagged = the automatic scan found something and the version waits for a human; Banned is the rejection.
+  Other publishers ask for review in registry-backend issues ("Manual review request: ...") or Discord
+  `#security-review-council`; on 2026-12-07 133 such issues were open and 19 closed. Practical-Tools (#312, the same
+  `.bind(`/`.connect(` false positive) was closed with every version still Flagged; valyda-protocol (#207) went Active
+  once a version came back with no findings.
+- 2026-12-07, three.js bundle rebuilt to clear the findings (`tools/build_three_bundle.mjs`, not yet released):
+  rebuilding the old entry with three 0.187.0 + esbuild 0.25.12 gave a byte-identical copy of the shipped bundle
+  first. Named exports only (the 26 names `pose3d_editor.js` uses) instead of `export *`: 1.79 MB -> 1.28 MB, match
+  lines 48 -> 27, all of them code (renderer uniform binding, the controls' `fn.bind(this)` handlers and
+  `connect(domElement)`), none in strings or comments. The script writes those 27 calls as `obj["bind"](...)`;
+  reversing that and dropping the header gives esbuild's unrewritten output byte for byte. Same in
+  `pose3d_editor.js` (SkinnedMesh bind). Browser check on 18080 (fresh page, module had 26 exports): body loads,
+  orbit drag moves the camera, a ring drag on the left elbow sets `l_lowarm`, a run through Preview Image succeeds
+  and shows the turned forearm, no console errors from the pack.

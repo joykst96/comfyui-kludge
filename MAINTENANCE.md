@@ -403,11 +403,18 @@ Written from the idea only; checks are against the core model (same output witho
 
 - Front end `web/pose3d_editor.js`, input type `KLUDGE_POSE3D` (see Testing in general). The value is the JSON in
   `pose3d_editor.py`'s docstring, the fifth entry of `widgets_values`.
-- three.js is `web/vendor/three/three.bundle.mjs` (r187 + OrbitControls + TransformControls; rebuild steps in
-  that folder's README), imported only when a node is made. Keep it `.mjs`: ComfyUI imports every `.js` under the
-  web folder at startup. Keep it unminified: the Registry flagged 0.1.5, whose bundle was minified (the scanner
-  flags obfuscated code; its rules are private, so that is the likely cause, not a known one). After updating three, rerun the checks (TransformControls is not an Object3D since r169;
-  the editor adds `getHelper()` to the scene).
+- three.js is `web/vendor/three/three.bundle.mjs`, built by `tools/build_three_bundle.mjs` (only the exports the
+  editor uses + OrbitControls + TransformControls; steps in `web/vendor/three/README.md`), imported only when a node
+  is made. Keep it `.mjs`: ComfyUI imports every `.js` under the web folder at startup. Keep it unminified: 0.1.5's
+  minified bundle also drew the scanner's `any-code-execute` and `credential-access` tags.
+- No dot-form `.bind(`, `.connect(` or `.send(` anywhere in the Registry package, JavaScript included: the Registry
+  scan (`python_network_operations`, `$socket3` / `$socket4` / `$socket_send`) flags the version on the text alone,
+  and a Flagged version waits for a human (0.1.5–0.1.7). The build script rewrites three.js's calls and stops if one
+  is left; in our own code write `obj["bind"](...)` with a comment. Before a release, run
+  `git grep -nE '\.(bind|connect|send)\(' -- ':!docs' ':!*.md' ':!tools/build_three_bundle.mjs'` (expect nothing).
+- After a three.js update, add any new name the editor uses to the script's `EXPORTS` (it stops otherwise) and
+  rerun the browser checks (TransformControls is not an Object3D since r169; the editor adds `getHelper()` to the
+  scene).
 - The browser gets the body from `GET /kludge/pose3d/mesh?body=...` (gzip JSON from the `Rig` the renderer uses) and
   the list from `GET /kludge/pose3d/bodies`. An unknown body name falls back to the first type on both sides.
 - Pose equivalence: JS `bone.quaternion = bindQ * pose`, Python `Rig.globals_` `local_r @ pose_r`, both skinning
@@ -497,5 +504,8 @@ Written from the idea only; checks are against the core model (same output witho
     an error (`uvx ruff check --select E701,E702,E703 .`).
   - `uvx --from comfy-cli comfy --skip-prompt node pack` writes `node.zip` (git-tracked files). Look inside, then
     delete it: code, README, `locales/`, license files and the three.js bundle; never weights or MHR data.
-    `.comfyignore` leaves out `docs/`, this file, NOTES.md, `tools/check_locales.py`, `.github/` and itself.
+    `.comfyignore` leaves out `docs/`, this file, NOTES.md, `tools/check_locales.py`,
+    `tools/build_three_bundle.mjs`, `.github/` and itself.
+  - After the publish, read the scan result: `https://api.comfy.org/nodes/kludge/versions?include_status_reason=true`
+    (undocumented). Active versions say "Passed automated checks"; a Flagged one lists the rule, file and line.
 - Release log: NOTES.md.

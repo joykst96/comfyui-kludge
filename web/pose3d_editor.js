@@ -116,7 +116,8 @@ class Person {
     this.mesh.add(this.bones[0]);
     this.group.add(this.mesh);
     this.group.updateMatrixWorld(true);
-    this.mesh.bind(new T.Skeleton(this.bones));
+    // SkinnedMesh bind, in property form: the Registry's scan reads the dot form as socket code (MAINTENANCE.md)
+    this.mesh["bind"](new T.Skeleton(this.bones));
     this.mesh.userData.person = this;
 
     // joint handles

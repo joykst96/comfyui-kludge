@@ -10,6 +10,7 @@
 
 # Maintainer tools
 /tools/check_locales.py
+/tools/build_three_bundle.mjs
 
 # Repository plumbing
 /.github/
