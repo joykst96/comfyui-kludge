@@ -477,3 +477,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `tools/check_locales.py` (after the last tooltip change): ko 13 nodes ok.
   Result: pushed 15:46 UTC (f327fe3), Actions publish succeeded in about 40 s, then Pending (scan result not read
   yet when written).
+- 2026-12-08, 0.1.10 (SnapRef widgets in a readable order, workflows from every older version read by name, which
+  also fixes 0.1.0 / 0.1.1 workflows opening with ref_in_uncond in mode_2; notes cleaned of local details): 30 files,
+  the same list as 0.1.9. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
+  docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean; no tooltip
+  text or locale key changed since 0.1.9 (inputs only reordered). 0.1.9 was still Pending (42 min) at the time.
