@@ -606,13 +606,16 @@ class KludgeAnimaSnapRef:
                                               "the reference too, so the prompt is followed more freely. "
                                               "Ignored when ref_in_uncond is on."}),
         }, "optional": {
+            # Widget order: settings for every picture first, then weight and mode of each picture. Workflows
+            # saved before 0.1.10 hold older orders; web/snapref_modes.js (LAYOUTS) puts their values back by
+            # name. A new widget goes into that file's NEW layout too.
             "image_2": ("IMAGE", {"tooltip": "Another picture of the same character (for example a full-body view)."}),
             "image_3": ("IMAGE", {"tooltip": "A third picture of the same character."}),
-            "weight_1": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
-                                   "tooltip": "How much image counts next to the other references. 0 = left out. "
-                                              "Only with multi_layout separate."}),
-            "weight_2": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "How much image_2 counts."}),
-            "weight_3": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "How much image_3 counts."}),
+            **{f"image_{i}": ("IMAGE", {"tooltip": "A further reference picture (six in all). Each picture of one "
+                                                   "megapixel takes about 0.9 GB of GPU memory and a little time."})
+               for i in (4, 5, 6)},
+            "ref_in_uncond": ("BOOLEAN", {"default": False, "tooltip": "The negative branch reads the reference fully "
+                                          "(same as fidelity 0): weaker reference, closer to the prompt."}),
             "multi_layout": (["separate", "stitch"], {"tooltip": "separate: every reference encoded on its own. stitch: "
                                                       "side by side in one reference (also for two characters)."}),
             "ref_megapixels": ("FLOAT", {"default": 1.0, "min": 0.25, "max": 2.0, "step": 0.05,
@@ -620,22 +623,21 @@ class KludgeAnimaSnapRef:
                                                     "Trained at 1.0 or less; smaller is a little faster."}),
             "ref_caption": ("STRING", {"multiline": True, "default": "",
                                        "tooltip": "Optional appearance tags of the reference. Empty works."}),
+            "weight_1": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
+                                   "tooltip": "How much image counts next to the other references. 0 = left out. "
+                                              "Only with multi_layout separate."}),
+            "weight_2": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "How much image_2 counts."}),
             "mode_2": (["same", *MODES], {"tooltip": "Experimental: read image_2 in another mode than image, for "
                                           "example a character picture in Character and a style picture in Style. "
                                           "The weights were not trained for mixed modes. Mixed with another "
                                           "mode, Style pictures are read from block 10 of 28 on, as in the "
                                           "SnapRef node's Mix. Ignored with multi_layout stitch."}),
+            "weight_3": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05, "tooltip": "How much image_3 counts."}),
             "mode_3": (["same", *MODES], {"tooltip": "Experimental: the mode of image_3."}),
-            "ref_in_uncond": ("BOOLEAN", {"default": False, "tooltip": "The negative branch reads the reference fully "
-                                          "(same as fidelity 0): weaker reference, closer to the prompt."}),
-            # pictures 4-6: appended after the older inputs so that saved workflows keep their widget order
-            **{f"image_{i}": ("IMAGE", {"tooltip": "A further reference picture (six in all). Each picture of one "
-                                                   "megapixel takes about 0.9 GB of GPU memory and a little time."})
-               for i in (4, 5, 6)},
-            **{f"weight_{i}": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
-                                         "tooltip": f"How much image_{i} counts."}) for i in (4, 5, 6)},
-            **{f"mode_{i}": (["same", *MODES], {"tooltip": f"Experimental: the mode of image_{i}."})
-               for i in (4, 5, 6)},
+            **{k: v for i in (4, 5, 6) for k, v in (
+                (f"weight_{i}", ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
+                                           "tooltip": f"How much image_{i} counts."})),
+                (f"mode_{i}", (["same", *MODES], {"tooltip": f"Experimental: the mode of image_{i}."})))},
         }}
 
     @classmethod

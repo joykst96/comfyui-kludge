@@ -236,8 +236,17 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
   covers) or SnapRef ships a trained combination, follow that. Check: char + style against `SnapRefSimple` mode Mix
   (`mix_roles` "char,style"), bf16 weights, pytorch attention, `--fp32-unet`: 44–50 dB (the old all-blocks read:
   7–12 dB); single modes bit-identical to before; the log line `encoded … style read from block 10` (14 on 2.9B).
-- Picture inputs are appended after the older optional inputs so saved workflows keep their widget order: keep
-  appending.
+- Widget order (0.1.10): `adapter, mode, strength, fidelity, ref_in_uncond, multi_layout, ref_megapixels,
+  ref_caption, weight_1, weight_2, mode_2, … weight_6, mode_6`. The frontend saves widget values by position, so
+  `web/snapref_modes.js` reads workflows saved by older versions: on `onConfigure` it takes the raw
+  `widgets_values`, tells the layout apart (a BOOLEAN at index 4 = current; else 11 / 13 / 19 values = 0.1.0–0.1.1 /
+  0.1.2 / 0.1.3–0.1.9, `LAYOUTS`) and sets every widget by name, defaults for widgets the layout lacks. Rules: a new
+  widget goes at the end of the current order and gets a layout entry for the order before it, keyed so it cannot
+  be mistaken for another (count, BOOLEAN position); never move `ref_in_uncond` from index 4 without a new test.
+  Sockets are matched by name (a widget linked from another node kept its link). Silent break: a frontend that
+  stops calling `onConfigure` with the saved values, or applies `widgets_values` after it, puts old values in the
+  wrong widgets with no error. Check: open a saved workflow of each layout and compare `graphToPrompt` inputs with
+  the values by name (see NOTES, 2026-12-08); save and reopen in the new layout, nothing may move.
 - Mode names: the widgets show the SnapRef node's labels (`MODES`: Character & Style / Character / Style); `apply`
   turns them into the file's keys (cs / char / style) before anything else. Older workflows hold the keys:
   `VALIDATE_INPUTS` takes the six mode inputs, which makes ComfyUI skip its list check for them (`execution.py`,

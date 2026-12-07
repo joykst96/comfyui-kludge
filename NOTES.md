@@ -165,6 +165,18 @@ MiniMax H3 (2026-11-18):
     that character framed closer. The extra style did not show here. Adopted to give the same pictures as the
     SnapRef node (user's choice). 4.75 → 4.64 s per image with the same references; 2.9B (block 14) 7.18 s.
   - Files: `output/snapref/stylefrom_20261208/` (`eq.py`, `qual.py`, sheets).
+- Widget order (2026-12-08): the inputs had grown by appending, so a picture's weight and mode sat apart (weight_2
+  6th, mode_2 11th) and ref_in_uncond sat among them. New order: settings first, then weight and mode per picture.
+  Tracing every commit found an older break: efff022 (0.1.2) put mode_2 / mode_3 before ref_in_uncond, so a
+  workflow saved by 0.1.0 / 0.1.1 has opened since then with its ref_in_uncond value in mode_2 (true / false, which
+  VALIDATE_INPUTS refuses) and ref_in_uncond off. The layout reader fixes that too.
+  Check (frontend 1.58.5, side server): six saved workflows, 0.1.0 layout (11 values), 0.1.2 (13), 0.1.9 (19, every
+  widget off its default), 0.1.9 with `strength` linked from a PrimitiveFloat, sidebar workflows 04 and 07. The
+  `graphToPrompt` inputs of the node on the new code against the old code: identical for five; the 0.1.0 one changed
+  only where the old code was wrong (mode_2 true -> same, ref_in_uncond false -> true). The first try left mode_2 at
+  the value the frontend had put there by position; widgets an old layout lacks now get their defaults. Saving
+  each in the new layout and opening it again moved nothing. API graphs (cs / char / style / mix, old values and
+  labels): bit-identical to before the change.
 
 ## SnapRef Moss Region
 

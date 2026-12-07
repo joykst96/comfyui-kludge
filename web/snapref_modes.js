@@ -1,18 +1,69 @@
-// Anima SnapRef (kludge): workflows saved before the mode rename hold cs / char / style in the mode widgets. Show
-// them under the new names when such a workflow is opened. The node accepts the old values too (VALIDATE_INPUTS in
-// snapref.py), so this only changes what is shown and what is saved next.
-// This pack's own code (MIT), using the ComfyUI frontend's public extension API (app.registerExtension, loadedGraphNode).
+// Anima SnapRef (kludge): open workflows saved by older versions of the node with their values in place.
+// - Widget order: ComfyUI saves widget values by position. 0.1.10 put the widgets in a new order (settings first,
+//   then weight and mode per picture); older workflows hold one of the LAYOUTS below, told apart by where the one
+//   BOOLEAN (ref_in_uncond) sits and by the number of values. Their values are put back by name.
+// - Mode names: before 0.1.9 the mode widgets held cs / char / style. They are shown under the new names. The node
+//   accepts the old values too (VALIDATE_INPUTS in snapref.py), so this only changes what is shown and saved next.
+// This pack's own code (MIT), using the ComfyUI frontend's public extension API (app.registerExtension,
+// beforeRegisterNodeDef, onConfigure).
 
 import { app } from "../../scripts/app.js";
 
-const OLD = { cs: "Character & Style", char: "Character", style: "Style" };
+const NODE = "KludgeAnimaSnapRef";
+const OLD_MODES = { cs: "Character & Style", char: "Character", style: "Style" };
+const HEAD = ["adapter", "mode", "strength", "fidelity"];
+const LAYOUTS = {
+  // 0.1.0, 0.1.1 (21223ad)
+  11: [...HEAD, "weight_1", "weight_2", "weight_3", "multi_layout", "ref_megapixels", "ref_caption", "ref_in_uncond"],
+  // 0.1.2 (efff022, mode_2 / mode_3 put before ref_in_uncond)
+  13: [...HEAD, "weight_1", "weight_2", "weight_3", "multi_layout", "ref_megapixels", "ref_caption", "mode_2", "mode_3",
+       "ref_in_uncond"],
+  // 0.1.3 - 0.1.9 (27ec4dd, pictures 4-6 appended)
+  19: [...HEAD, "weight_1", "weight_2", "weight_3", "multi_layout", "ref_megapixels", "ref_caption", "mode_2", "mode_3",
+       "ref_in_uncond", "weight_4", "weight_5", "weight_6", "mode_4", "mode_5", "mode_6"],
+};
+// the current order has ref_in_uncond right after HEAD; every old layout has a number there (weight_1)
+const NEW_BOOLEAN_AT = HEAD.length;
+
+function oldLayout(values) {
+  if (!Array.isArray(values) || typeof values[NEW_BOOLEAN_AT] === "boolean") return null;
+  const names = LAYOUTS[values.length];
+  if (!names || typeof values[names.indexOf("ref_in_uncond")] !== "boolean") {
+    console.warn(`[kludge] ${NODE}: saved widget values in an unknown layout (${values.length} values), left as loaded`);
+    return null;
+  }
+  return names;
+}
 
 app.registerExtension({
-  name: "kludge.SnapRefModes",
-  loadedGraphNode(node) {
-    if (node.comfyClass !== "KludgeAnimaSnapRef") return;
-    for (const w of node.widgets ?? []) {
-      if (/^mode(_\d)?$/.test(w.name) && w.value in OLD) w.value = OLD[w.value];
+  name: "kludge.SnapRefWidgets",
+  beforeRegisterNodeDef(nodeType, nodeData) {
+    if (nodeData.name !== NODE) return;
+    // defaults for the widgets an old layout lacks (the frontend has already put other values in them by position)
+    const defaults = {};
+    for (const group of [nodeData.input?.required, nodeData.input?.optional]) {
+      for (const [name, [type, opts]] of Object.entries(group ?? {})) {
+        if (opts && "default" in opts) defaults[name] = opts.default;
+        else if (Array.isArray(type)) defaults[name] = type[0];
+        else if (type === "COMBO" && Array.isArray(opts?.options)) defaults[name] = opts.options[0];
+      }
     }
+    const onConfigure = nodeType.prototype.onConfigure;
+    nodeType.prototype.onConfigure = function (info) {
+      const r = onConfigure?.apply(this, arguments);
+      const byName = Object.fromEntries((this.widgets ?? []).map((w) => [w.name, w]));
+      const names = oldLayout(info?.widgets_values);
+      if (names) {
+        for (const [name, w] of Object.entries(byName)) {
+          const i = names.indexOf(name);
+          if (i >= 0) w.value = info.widgets_values[i];
+          else if (name in defaults) w.value = defaults[name];
+        }
+      }
+      for (const w of this.widgets ?? []) {
+        if (/^mode(_\d)?$/.test(w.name) && w.value in OLD_MODES) w.value = OLD_MODES[w.value];
+      }
+      return r;
+    };
   },
 });
