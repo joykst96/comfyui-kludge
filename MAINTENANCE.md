@@ -218,6 +218,13 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
     uncompiled. Each kind of call is its own compiled variant; more than 8 in a long session also hits the limit.
   - `torch.compiler.reset()` no longer clearing compiled code: the reference is ignored again in sessions that start
     without the node. The transition check catches it.
+  - Only with Anima Role Ref KV on the same model (SnapRef alone never reaches these):
+    - Core `compute_attention` ends in `output_proj` (0.45, 0.46), and `_compute_attention`'s read returns projected
+      output the same way. If core moves the projection into `forward`, it is applied twice: broken pictures, no error.
+    - `_run_outside` relies on `ModelPatcher.wrappers[type]` keeping insertion order with the first wrapper outermost.
+      If core sorts or prioritises wrappers, the reference pass can run with Role Ref KV active: its extra keys hit
+      the record check (error), but its LoRA hooks alone would change the reference without one.
+    - Role Ref KV renaming its wrapper key (`_RUN_INSIDE`): the same as above when it comes earlier in the chain.
 - The target LoRA patches share one `loaded_keys` set so 2.9B LoRA Remap sees one LoRA reaching block 39 and
   leaves it alone.
 - Mixed modes (`mode_2` …) are this pack's own addition: each reference is encoded with its own mode's
@@ -245,6 +252,11 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
   - With Anima Role Ref KV (`output/snapref_rr_combo_20261207/combo.py`, stages `equiv`, `after`, `order`): without
     Block Compile, SnapRef alone bit-identical to the previous code; SnapRef after a Role Ref KV run on one server
     bit-identical to a fresh server; both chain orders bit-identical; one `encoded` line per run.
+  - After a ComfyUI or Role Ref KV update: rerun stage `combo` (no Block Compile, fixed seeds) and compare with the
+    pictures saved in its `images/combo_e`, `images/combo_f` (2026-12-07, ComfyUI 0.45). Bit-identical is a pass.
+    If they differ, compare `rrchar_*` (Role Ref KV alone) and `llchar_*` (SnapRef alone, with LLLite) the same way:
+    when those changed by about as much, core changed the numbers for everyone; when only `combo_*` changed or it
+    looks broken, one of the silent breaks above.
 
 ## SnapRef Moss Region
 
