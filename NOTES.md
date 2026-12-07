@@ -177,6 +177,12 @@ MiniMax H3 (2026-11-18):
   the value the frontend had put there by position; widgets an old layout lacks now get their defaults. Saving
   each in the new layout and opening it again moved nothing. API graphs (cs / char / style / mix, old values and
   labels): bit-identical to before the change.
+  Same day, weight_1 moved up under fidelity (it belongs to the first picture; `mode` stays on top as the node-wide
+  mode, not renamed to mode_1). The current order now has its BOOLEAN at index 5, and the order of the first
+  commit (ccc20fb, local only, but the author's 18080 ran it) became a fourth old layout. Checked again from expected
+  values by name (the old code's results above equal them): 0.1.0, 0.1.2, 0.1.9, ccc20fb, current, 0.1.9 and
+  current with a linked strength, workflows 04 and 07: 9 of 9 as expected, save and reopen moved nothing, no
+  unknown-layout warning; API graphs bit-identical again.
 
 ## SnapRef Moss Region
 
