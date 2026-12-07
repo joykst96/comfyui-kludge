@@ -123,8 +123,24 @@ MiniMax H3 (2026-11-18):
   Ref KV jobs stopped with `'NoneType' object is not subscriptable` (`sizes = …` in the wrapper). Role Ref KV's
   `hook.py` sets `attn.forward` per instance on every block and never removes it, so the class-level patch is never
   called and no reference is recorded. A fresh server with SnapRef first and Role Ref KV after ran 64 + 64 images
-  without error. Applying both on one model was already known not to work (server abort in one order, reference
-  ignored in the other).
+  without error. Applying both on one model did not work either (server abort in one order, reference ignored in
+  the other). Fixed 2026-12-07, next item.
+- Working next to Role Ref KV (2026-12-07, `output/snapref_rr_combo_20261207/`): `compute_attention` patched too
+  (Role Ref KV's forward ends in it), the record pass checks that k has q's token count, a group-of-rows call is
+  read as positive when it has extra keys, 0.45's `AttentionTensorContainer` inputs are taken, and our
+  DIFFUSION_MODEL wrapper is moved outside Role Ref KV's. Checks:
+  - Without Block Compile, old and new code bit-identical (SnapRef alone, Role Ref KV alone, Role Ref KV
+    character+pose); SnapRef after Role Ref KV on one server bit-identical to SnapRef on a fresh server.
+  - With Block Compile the old code against itself on fresh servers differs by 24–28 dB even with the inductor
+    caches and `automatic_dynamic_local_pgo` off, so compiled images were not compared bit for bit; two compiled
+    old/new pairs came out identical.
+  - SnapRef → Role Ref KV and Role Ref KV → SnapRef chains: 4 of 4 bit-identical (eager).
+  - Character (SnapRef) + pose (Role Ref KV v3.1 pose_image only), 2 characters, 12 poses × 2 seeds, int8 +
+    Spectrum: pose 20/24 against Role Ref KV alone with character+pose 22/24 and LLLite 3D pose + SnapRef 13/24.
+    The one-leg thigh-high of character F 6/6 (Role Ref KV alone 3/6, it put it on both legs); Role Ref KV alone
+    also dropped socks and shoes twice and recolored the cardigan once, the combination changed no outfit.
+  - Default setup with Block Compile: 6.77 s, 4,948 MB peak allocated (SnapRef alone 4.29 s, 3,879 MB; Role Ref
+    KV pose alone 6.68 s, 4,060 MB). First image 127 s; Role Ref KV logs `recompile_limit` alone too.
 - Against Role Ref KV as a character reference (2026-12-06, 8 GPT-made characters × 4 scenes × 2 seeds, default
   setup): all three (SnapRef, Role Ref KV v2.0, v3.1) kept every character recognisable. SnapRef follows the prompt's
   outfit change less (beach bikini with nothing of the reference outfit left: 9/16, v2.0 15/16, v3.1 13/16) and drew
@@ -355,3 +371,6 @@ comfy-cli through uvx, `node validate` and `node pack`:
 - 2026-12-06, 0.1.7 (Pose Editor box pick and group move, 3D Pose Editor toolbar styled like the 2D one): 29 files.
   0.1.6 was still Pending; a published version's files cannot be replaced (the Registry API's PUT on a version
   changes only its changelog and deprecation, DELETE unpublishes it), so the changes went out as a new version.
+- 2026-12-07 check (`api.comfy.org/nodes/kludge/versions`): 0.1.0–0.1.4 Active; 0.1.5, 0.1.6 and 0.1.7 all Flagged,
+  no reason given. 0.1.6 and 0.1.7 ship the unminified three.js bundle, so minification alone was not the cause.
+  What 0.1.5–0.1.7 share and 0.1.4 lacks: the three.js bundle, `web/` JS for the editors, `tools/make_mhr_assets.py`.

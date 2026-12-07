@@ -62,6 +62,8 @@ Block Compile.
 - `mode`: cs (character and art style), char (character only), style (art style only; describe the character).
 - `image_2` … `image_6`: more views of the character or more references, with `weight_n` and `mode_n`. With
   different characters, describe each one in the prompt or they blend into one design.
+- Works on the same model as [Anima Role Ref KV](https://huggingface.co/AnticPan/Anima-Role-Ref-KV) (in either
+  order): SnapRef for the character, Role Ref KV with only a `pose_image` for the pose.
 - `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit.
 - About 0.9 GB per 1 MP picture; from five pictures on lower `ref_megapixels`.
 

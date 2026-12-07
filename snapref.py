@@ -25,7 +25,9 @@ Changed here: how the model is patched and how the target forward runs.
      for that pass: reference LoRA minus target LoRA, because the weights already hold the target LoRA.
   4. The self-attention patch is one class-level function; per-block data are module attributes with
      the same types and constants on every block, so torch.compile shares one compiled block between
-     all blocks instead of hitting its recompile limit.
+     all blocks instead of hitting its recompile limit. compute_attention is patched as well, for nodes
+     that put their own forward on the attention instances (Anima Role Ref KV): their forward still
+     reaches it, so SnapRef works next to them.
   5. strength, reference weights and fidelity are an additive attention mask on the reference keys,
      passed to the model's own attention function (Comfy Kitchen takes float masks).
   6. Mode-gated branch LoRAs (v2s: mode style) are read as SnapRef reads them, but only branches of the
@@ -52,6 +54,7 @@ from safetensors import safe_open
 from safetensors.torch import load_file
 
 import comfy.ldm.cosmos.predict2 as predict2
+import comfy.ldm.modules.attention
 import comfy.patcher_extension
 import comfy.utils
 import folder_paths
@@ -87,9 +90,14 @@ def _attention_forward(self, x, context=None, rope_emb=None, transformer_options
     if state is None:
         return _orig_attention_forward(self, x, context, rope_emb=rope_emb, transformer_options=transformer_options)
     q, k, v = self.compute_qkv(x, context, rope_emb=rope_emb, transformer_options=transformer_options)
-    if state == "record":   # reference pass (uncompiled blocks)
-        self._ksr_rec = (k, v)
+    if state == "record":   # reference pass (uncompiled blocks); _compute_attention records k, v
         return self.compute_attention(q, k, v, transformer_options=transformer_options)
+    return _read(self, q, k, v, transformer_options)
+
+
+def _read(self, q, k, v, transformer_options):
+    """Target pass over the whole batch: the reference keys/values in front of k, v (which may already carry another
+    node's reference tokens: the bias covers the first keys only)."""
     k_r, v_r = self._ksr_k, self._ksr_v   # [1, reference tokens, heads, dim]
     bias = self._ksr_bias
     n = self._ksr_split   # rows [0, n) and [n, B) are the two groups; 0 = every row reads the reference
@@ -109,7 +117,47 @@ def _attention_forward(self, x, context=None, rope_emb=None, transformer_options
     return self.output_dropout(self.output_proj(out))
 
 
+def _compute_attention(self, q, k, v, transformer_options={}):
+    """compute_attention, for another node's forward on this module.
+
+    A node can put its own forward on the attention *instances* (Anima Role Ref KV does, on every block, and keeps
+    it there); that hides the class-level _attention_forward for the rest of the session. Such a forward still ends in
+    compute_attention, so the reference is recorded and read here as well. Our own forward reaches this only in the
+    record pass."""
+    state = self._ksr_state
+    if state is None:
+        return _orig_compute_attention(self, q, k, v, transformer_options=transformer_options)
+    # the stock forward hands q, k, v over in single-owner containers (ComfyUI 0.45); this call owns them
+    q, k, v = (t.take() if isinstance(t, _Container) else t for t in (q, k, v))
+    if state == "record":
+        if k.shape[1] != q.shape[1]:
+            raise RuntimeError("SnapRef (kludge): another node added keys to self-attention while SnapRef encoded its "
+                               "reference. Put SnapRef before that node in the model chain.")
+        self._ksr_rec = (k, v)
+        return _orig_compute_attention(self, q, k, v, transformer_options=transformer_options)
+    if q.shape[0] == self._ksr_rows:
+        return _read(self, q, k, v, transformer_options)
+    # The other node split the batch into groups itself (Role Ref KV with "cond only": one call for the rows that
+    # read its reference, one for the rest). Rows it gave extra keys are taken as the positive rows.
+    positive = k.shape[1] > q.shape[1]
+    if self._ksr_split and not positive:
+        return _orig_compute_attention(self, q, k, v, transformer_options=transformer_options)
+    bias = self._ksr_bias
+    if bias is not None and bias.shape[0] > 1:   # fidelity < 1: one bias per row, the same within each kind
+        r = self._ksr_rowsel[0 if positive else 1]
+        bias = bias[r:r + 1]
+    b = q.shape[0]
+    out = _attend(self, q, torch.cat([self._ksr_k.expand(b, -1, -1, -1).to(k.dtype), k], dim=1),
+                  torch.cat([self._ksr_v.expand(b, -1, -1, -1).to(v.dtype), v], dim=1), bias, transformer_options)
+    return self.output_dropout(self.output_proj(out))
+
+
 _orig_attention_forward = predict2.Attention.forward
+_orig_compute_attention = predict2.Attention.compute_attention
+_Container = getattr(comfy.ldm.modules.attention, "AttentionTensorContainer", ())   # () = none in older ComfyUI
+# DIFFUSION_MODEL wrappers that must run inside SnapRef's: their per-call state (extra keys, LoRA hooks) must not be
+# active while SnapRef encodes its reference with the model's blocks
+_RUN_INSIDE = ("anima_role_ref_kv",)
 
 
 def _patch_attention():
@@ -124,7 +172,10 @@ def _patch_attention():
             setattr(predict2.Attention, name, None)
         predict2.Attention._ksr_split = 0
         predict2.Attention._ksr_ref_last = True
+        predict2.Attention._ksr_rows = 0
+        predict2.Attention._ksr_rowsel = (0, 0)
         predict2.Attention.forward = _attention_forward
+        predict2.Attention.compute_attention = _compute_attention
         _state["patched"] = True
         torch.compiler.reset()
         logger.info("KludgeAnimaSnapRef: self-attention patch installed, compiled blocks will compile again")
@@ -448,9 +499,13 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
                                      device=x.device, dtype=torch.float32)
                 bias = bias + extra.view(-1, 1, 1, 1)
         attns = [getattr(b, "_orig_mod", b).self_attn for b in dm.blocks]
+        # first row of each kind, for a node that runs attention on groups of rows (see _compute_attention)
+        rowsel = (rows * positive.index(True) if True in positive else 0,
+                  rows * positive.index(False) if False in positive else 0)
         for attn, (k_r, v_r) in zip(attns, kv):
             attn._ksr_k, attn._ksr_v, attn._ksr_bias = k_r, v_r, bias
             attn._ksr_split, attn._ksr_ref_last, attn._ksr_state = split, ref_last, "read"
+            attn._ksr_rows, attn._ksr_rowsel = x.shape[0], rowsel
         try:
             return executor(x, timesteps, context, fps, padding_mask, **kwargs)
         finally:
@@ -472,6 +527,21 @@ def _on_detach(patcher, unpatch_all=True):
     # unpatch_all False = the loaded model is only handed to another clone (every sampling run); True = unloaded
     if unpatch_all:
         _cache.clear()
+
+
+def _run_outside(m):
+    """Move this node's DIFFUSION_MODEL wrapper in front of the _RUN_INSIDE ones applied earlier in the chain (the
+    first wrapper runs outermost), so the chain order of the two nodes does not matter. Others keep their order."""
+    wrappers = m.wrappers[comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL]   # this clone's own dict
+    keys = list(wrappers)
+    first = min((keys.index(k) for k in _RUN_INSIDE if k in keys), default=None)
+    if first is None or first > keys.index(KEY):
+        return
+    keys.remove(KEY)
+    keys.insert(first, KEY)
+    ordered = {k: wrappers[k] for k in keys}
+    wrappers.clear()
+    wrappers.update(ordered)
 
 
 def _adapter_files():
@@ -574,6 +644,7 @@ class KludgeAnimaSnapRef:
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, KEY, _apply_model_wrapper)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY,
                                _make_wrapper(ad, ref_loras, list(latents), cond, modes, biases, ref_in_uncond, uncond_bias))
+        _run_outside(m)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, KEY, _outer_sample_wrapper)
         m.add_callback_with_key(comfy.patcher_extension.CallbacksMP.ON_DETACH, KEY, _on_detach)
         logger.info("KludgeAnimaSnapRef: %s, reference %s, mode %s, strength %g, fidelity %g%s", adapter,

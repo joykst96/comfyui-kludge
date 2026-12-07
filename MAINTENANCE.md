@@ -167,14 +167,22 @@ MiniMax H3 (adapter `_H3` in `spectrum.py`):
 A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent to the SnapRef node
 (https://github.com/ArcAnima/SnapRef, `comfyui_nodes/snapref`), the reference for every check.
 
-- Replaces `comfy.ldm.cosmos.predict2.Attention.forward` for the whole process on the node's first run and gives
-  the class defaults (`_ksr_state = None` …); modules without state fall through to the original. If another pack
-  replaces the same method, the one installed last wraps the other.
-- A pack that sets `forward` on the attention *instances* hides the class patch for good. Anima Role Ref KV
-  (AnticPan, node 3.2.3) does this on every `self_attn` and leaves it there: after one Role Ref KV run, any later
-  SnapRef run on that server records no reference and stops with `'NoneType' object is not subscriptable` at the
-  `sizes = …` line right after the `_encode_reference` calls. SnapRef first, then Role Ref KV, works (Role Ref KV captures the patched
-  method). Until the node detects this, restart the server between them (2026-12-06, NOTES.md).
+- Replaces `comfy.ldm.cosmos.predict2.Attention.forward` and `Attention.compute_attention` for the whole process on
+  the node's first run and gives the class defaults (`_ksr_state = None` …); modules without state fall through to
+  the originals. If another pack replaces the same methods, the one installed last wraps the other.
+- `compute_attention` is there for packs that set `forward` on the attention *instances*, which hides the class
+  `forward` for good. Anima Role Ref KV (AnticPan, node 3.2.3) does this on every `self_attn` and leaves it; its
+  forward computes q, k, v itself and ends in `compute_attention`, with its reference keys in front and, in "cond
+  only", one call per row group. Rules that keep this working:
+  - Record pass: k must have as many tokens as q (else a clear error: another node's keys are in the reference).
+  - Read pass, whole batch: our keys go in front of whatever k holds; the bias pads over the other node's keys.
+  - Read pass, a group of rows: the group with extra keys is taken as the positive rows (true for Role Ref KV
+    "cond only"). A pack that adds keys to negative rows would get the wrong rows.
+  - ComfyUI 0.45's stock forward passes `AttentionTensorContainer`s; take them before reading `.shape`.
+  - Our DIFFUSION_MODEL wrapper must run outside Role Ref KV's (`_RUN_INSIDE`, `_run_outside`): its LoRA hooks and
+    row split must not be active in the reference pass (they abort the server with a CUDA index assert).
+  - Before 2026-12-07 any SnapRef run after a Role Ref KV run on one server stopped with
+    `'NoneType' object is not subscriptable` (no reference recorded).
 - Right after installing the patch the node calls `torch.compiler.reset()`. Blocks compiled earlier in the session
   have the original forward inlined and dynamo has no guard for a replaced class method: without the reset they
   silently never read the reference. Costs one more compile per session.
@@ -234,6 +242,9 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
     (identical or 20–27 dB). An ignored reference shows as 9–11 dB.
   - Picture inputs changed (`ext_check.py`, without Block Compile): older graphs bit-identical before and after;
     the same pictures in other slots bit-identical.
+  - With Anima Role Ref KV (`output/snapref_rr_combo_20261207/combo.py`, stages `equiv`, `after`, `order`): without
+    Block Compile, SnapRef alone bit-identical to the previous code; SnapRef after a Role Ref KV run on one server
+    bit-identical to a fresh server; both chain orders bit-identical; one `encoded` line per run.
 
 ## SnapRef Moss Region
 
