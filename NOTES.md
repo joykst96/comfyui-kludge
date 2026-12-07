@@ -454,3 +454,9 @@ comfy-cli through uvx, `node validate` and `node pack`:
   Result: pushed 11:49 UTC, Actions publish succeeded in under a minute, the version sat at Pending for 60-70 min,
   then Active with "Passed automated checks" (first Active version since 0.1.4). So the property-form rewrite is
   enough; no manual review request was needed.
+- 2026-12-08, 0.1.9 (SnapRef mode names Character & Style / Character / Style with old values still accepted,
+  mixed modes read style pictures as the SnapRef node's Mix; Bounding Box Editor: follows linked width / height,
+  wrapped description fields, double-click to type, labels wrapped on the canvas): 30 files, 0.1.8's list plus
+  `web/snapref_modes.js`. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
+  docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean;
+  `tools/check_locales.py` (8199, after the last tooltip change): ko 13 nodes ok.
