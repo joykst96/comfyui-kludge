@@ -11,3 +11,8 @@ __pycache__/
 
 # comfy node pack output
 node.zip
+
+# this machine's records, never committed: MAINTENANCE.local.md (entry) + maintenance.local/
+# (generalized notes go in MAINTENANCE.md / NOTES.md)
+*.local.md
+*.local/

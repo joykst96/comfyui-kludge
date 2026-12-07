@@ -2,7 +2,6 @@
 
 What can break when ComfyUI, comfy-kitchen, torch, the frontend or a referenced pack is updated, and how to check
 each node. Measurements, test records, past bugs and approaches that were dropped are in [NOTES.md](NOTES.md).
-Script and folder names under `output/` are in the author's setup.
 
 ## Tested with
 
@@ -261,7 +260,7 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
   `_lora_sets`); `_encode_reference` mirrors its `_encode_reference`. Not ported: `ref_guidance`, `use_batch`, the
   picture-picker node.
 - Retire when the SnapRef node keeps the cond+uncond batch, merges the target LoRA and compiles with Block Compile.
-- Check (scripts in `output/snapref/`):
+- Check:
   - Same computation as the SnapRef node (bf16 weights, pytorch attention, `--fp32-unet`, same seed): 41–46 dB at
     defaults, as the node against itself; 40–54 dB across settings; a wrong formula gives 15–25 dB. Compare
     `fidelity` under bf16 compute. Style mode 47–53 dB; cs with the v2s file bit-identical to cs with v2a.
@@ -269,18 +268,18 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
     Compile, one `encoded` line per run, no `recompile_limit`.
   - Unload: after `POST /free {"unload_models": true}` GPU memory returns to idle.
   - 2.9B: SnapRef followed by 2.9B LoRA Remap is bit-identical to SnapRef alone.
-  - Transitions with Block Compile (`transitions.py`): one server through no reference / reference / strength /
+  - Transitions with Block Compile: one server through no reference / reference / strength /
     fidelity / two references / style / 2.9B and back; every image matches the same prompt on a fresh server
     (identical or 20–27 dB). An ignored reference shows as 9–11 dB.
-  - Picture inputs changed (`ext_check.py`, without Block Compile): older graphs bit-identical before and after;
+  - Picture inputs changed (without Block Compile): older graphs bit-identical before and after;
     the same pictures in other slots bit-identical.
-  - With Anima Role Ref KV (`output/snapref_rr_combo_20261207/combo.py`, stages `equiv`, `after`, `order`): without
+  - With Anima Role Ref KV: without
     Block Compile, SnapRef alone bit-identical to the previous code; SnapRef after a Role Ref KV run on one server
     bit-identical to a fresh server; both chain orders bit-identical; one `encoded` line per run.
-  - After a ComfyUI or Role Ref KV update: rerun stage `combo` (no Block Compile, fixed seeds) and compare with the
-    pictures saved in its `images/combo_e`, `images/combo_f` (2026-12-07, ComfyUI 0.45). Bit-identical is a pass.
-    If they differ, compare `rrchar_*` (Role Ref KV alone) and `llchar_*` (SnapRef alone, with LLLite) the same way:
-    when those changed by about as much, core changed the numbers for everyone; when only `combo_*` changed or it
+  - After a ComfyUI or Role Ref KV update: run SnapRef + Role Ref KV (no Block Compile, fixed seeds) before and
+    after and compare. Bit-identical is a pass. If they differ, compare Role Ref KV alone and SnapRef alone (with
+    LLLite) the same way: when those changed by about as much, core changed the numbers for everyone; when only the
+    combination changed or it
     looks broken, one of the silent breaks above.
 
 ## SnapRef Moss Region
@@ -309,7 +308,7 @@ box. Everything else is that pack's code, imported from `sys.modules` at run tim
 - `bboxes` carries `forceInput`: the frontend registers `BOUNDING_BOX` as a widget, and without it the Vue node UI
   showed a one-box editor and the graph would not run.
 - Untested: with Spectrum, SFT, sizes other than 1024², boxes from another canvas size.
-- Check (`output/moss_snapref_region/kludge_verify.py`; Base int8 convrot, w4a8 TE, 1024², 28 steps, CFG 4,
+- Check (Base int8 convrot, w4a8 TE, 1024², 28 steps, CFG 4,
   euler / simple, SLG 22):
   - one picture, a box over the whole canvas (grow 64): bit-identical to SnapRef Moss (Advanced);
   - `weight_2` 0 bit-identical to the graph without picture 2;
@@ -365,7 +364,7 @@ Written from the idea only; checks are against the core model (same output witho
   value is not JSON") and the editor keeps its pose.
 - `COLORS`, `LIMBS` and `BODIES` exist in both `pose_editor.py` and `web/pose_editor.js`: change both. The editor's
   default pose must equal the Python default (`object_info` `pose` default).
-- Presets: Female is OpenPose to 3D Body's `female` body projected from the front (`make_female_v2.py`); regenerate
+- Presets: Female is OpenPose to 3D Body's `female` body projected from the front; regenerate
   it if that body's bones change, or the fitted shoulders land off the drawn points. Male and Child are hand-set;
   OpenPose to 3D Body's `male` / `child` bone lengths are fitted to them (refit there if they change).
 - + Person (`placePerson`) keeps a gap of max(12 px, 3% of the shorter side) between people and 6 px to the edge,
@@ -379,10 +378,10 @@ Written from the idea only; checks are against the core model (same output witho
   color on top, no antialiasing, pixel centers at +0.5. The decode relies on the exact disc colors: rerun the decode
   check if the drawing changes.
 - Check (server with only this pack, `--disable-all-custom-nodes --whitelist-custom-nodes comfyui-kludge`, and with
-  AlekPet's pack too; scripts in `output/pose_editor_20261204`):
-  - `t_decode.py`: `draw_pose` → `decode_openpose` on 44 poses finds all joints, mean error ~0.1 px.
-  - `t_presets2.py`, `t_fit.py`: each preset decodes to 18 of 18 joints and lifts straight on its own body type.
-  - `place_harness.mjs` + `t_place.py`: 0 failures; existing people never move.
+  AlekPet's pack too):
+  - Decode: `draw_pose` → `decode_openpose` on 44 poses finds all joints, mean error ~0.1 px.
+  - Presets: each preset decodes to 18 of 18 joints and lifts straight on its own body type.
+  - + Person: the editor's `placePerson` run in Node (`node:vm`) on several canvas sizes: 0 failures; existing people never move.
   - Browser: new node's value equals the Python default; joint drag, bone drag, + Person, double-click, `width`
     change with Undo, background upload; the pose survives reload and `serialize()` → `loadGraphData()`.
   - Pose Editor → OpenPose to 3D Body → Preview Image shows the moved joints. API prompt with an empty `pose` gives
@@ -395,7 +394,7 @@ Written from the idea only; checks are against the core model (same output witho
   (`ASSET_CANDIDATES`, first found wins). `Rig` expects `names`, `parents` (parents first), `localTransforms`
   (position, quaternion xyzw, scale), `vertices`, `faces`, `indices`/`weights` (4 per vertex), `shape.coefficients`,
   `proceduralRotations`, `openpose.landmarks`. A format change fails loudly; a changed bind pose gives a wrong body:
-  run `t1_rest.py` (skinning the rest pose reproduces the stored vertices, ~3e-7).
+  check that skinning the rest pose reproduces the stored vertices (~3e-7).
 - `tools/make_mhr_assets.py` builds the files from MHR v1.2.2's `mhr-assets-v1-common.zip` (`rig.npz`) and
   `mhr-assets-v1-lod1.zip` (`lod1.npz`), sha256 checked against the manifest kept in the script: vertices = 0.01 x
   `base_shape`, skin cut from 8 to 4 columns (stops if a vertex has more than 4 nonzero), local transforms from
@@ -418,23 +417,23 @@ Written from the idea only; checks are against the core model (same output witho
 - Body types (`BODY_TYPES`, `get_body`) need `mhr_identity45.bin.gz` (45 identity components, float32 LE,
   component-major 45 × vertices × 3, metres) and the mesh's `shape.coefficients`. A body = mesh − own coefficients ·
   components + the type's coefficients (components 0–19; head 20–39 and hands 40–44 untouched). Without them a type
-  keeps the mesh shape with a warning. If Meta ships another basis, rerun `check_basis.py` and look at
-  `compare.png`.
+  keeps the mesh shape with a warning. If Meta ships another basis, recheck the types against the old
+  basis by eye.
 - Bone lengths: `_scale_bones` scales each bone group about its head, moves child heads with the parent's scale,
   blends with the skin weights, drops the soles to the floor. `male` / `child` scales are fitted to Pose Editor's
-  `BODIES` (`fitbones2.py`); if the presets change, refit and copy into `BODY_TYPES` (`recheck_presets.py` ~0%).
+  `BODIES`; if the presets change, refit and copy into `BODY_TYPES` (the presets should then lift with ~0% error).
 - `Poser` keeps every pose a rotation (`rotate_world` conjugates with the inverse parent frame, then projects to the
   nearest rotation by SVD). Don't replace the inverse with a transpose: poses drift off rotations and limbs shrink.
 - `fit()` rounds each pose through a quaternion, the form a 3D Pose Editor value stores, so `pose3d` renders to the
   same bits there. A person that fails to lift (no neck or hips) is left out of `pose3d`.
 - Check:
-  - `t3_lift.py`: 60 synthetic poses, mean bone-direction error about 18° at tolerance 0.8. Clearly higher means
+  - Lift: 60 synthetic poses, mean bone-direction error about 18° at tolerance 0.8. Clearly higher means
     the lift or fit broke.
-  - `t_fid.py`: 1–5 people side by side equal each rendered alone (0 differing pixels).
-  - `check_export.py`: 4 pictures and a 2-person one on all 4 body types render identically through this node and
+  - Face ids: 1–5 people side by side equal each rendered alone (0 differing pixels).
+  - Export: 4 pictures and a 2-person one on all 4 body types render identically through this node and
     `pose3d_editor.render_state(pose3d)`.
-  - `t4_alekpet.py`, `t5_multi.py`: AlekPet's default skeleton stands; two people give two bodies.
-  - `t9_gen.py` / `gen.py`: generate with the LLLite and look at the pictures.
+  - Other inputs: AlekPet's default skeleton stands; two people give two bodies.
+  - Generate with the LLLite and look at the pictures.
 
 ## 3D Pose Editor
 
@@ -455,7 +454,7 @@ Written from the idea only; checks are against the core model (same output witho
 - The browser gets the body from `GET /kludge/pose3d/mesh?body=...` (gzip JSON from the `Rig` the renderer uses) and
   the list from `GET /kludge/pose3d/bodies`. An unknown body name falls back to the first type on both sides.
 - Pose equivalence: JS `bone.quaternion = bindQ * pose`, Python `Rig.globals_` `local_r @ pose_r`, both skinning
-  with the 4 stored weights unnormalized. If `Rig` changes how it builds globals or skins, rerun `check_js.py`.
+  with the 4 stored weights unnormalized. If `Rig` changes how it builds globals or skins, recheck JS against Python (Check below).
 - Twist bones follow the asset's `proceduralRotations` in JS (read by `procedural_rotations()`, dropped if the
   asset's bone names differ) (each twist bone turns about local X by a weight
   times its source's twist, `2·atan2(q_x, q_w)`); Python applies the rotations it gets and does not recompute them.
@@ -478,10 +477,10 @@ Written from the idea only; checks are against the core model (same output witho
   normal queue, so it waits behind a running job and shows up in the queue list.
 - Mirror assumes an X-symmetric rig with `l_`/`r_` pairs (exact on MHR).
 - Untested: many nodes at once (one WebGL context each; browsers allow about 16).
-- Check (scripts in `output/pose3d_editor_20261204`, `output/pose3d_link_20261204`):
-  - `check_js.py`: random rotations on 19 control bones plus an offset; JS and Python bone and vertex positions
-    equal to ~1e-5 m. `check_payload.py`: the mesh JSON reproduces each body's `Rig`.
-  - `nodecheck.py`: following, the picture and mask equal OpenPose to 3D Body's; edited, the widget's pose; no input,
+- Check:
+  - JS against Python: random rotations on 19 control bones plus an offset; JS and Python bone and vertex positions
+    equal to ~1e-5 m. The mesh JSON reproduces each body's `Rig`.
+  - Node output: following, the picture and mask equal OpenPose to 3D Body's; edited, the widget's pose; no input,
     the old return.
   - Browser: joint rings, orbit, wheel zooms the view (not the graph); Run → Preview Image matches the view; edit →
     orange line and the next run renders the edit; Load input (was Follow input) → next run equals the first bit for bit; states
@@ -516,13 +515,13 @@ Written from the idea only; checks are against the core model (same output witho
   "linked size unknown: run once" until a run.
 - The editor follows an upstream change in `node.onDrawForeground`, so it needs the graph canvas to redraw (it does
   when a widget changes; a value set from a script shows on the next redraw).
-- Check (`output/legacy_bbox_editor/`):
-  - `compare_core.py`: the same boxes through this node and core (as `bboxes` JSON and as `editor_state`): `bboxes`
+- Check:
+  - Against core: the same boxes through this node and core (as `bboxes` JSON and as `editor_state`): `bboxes`
     and `elements` equal, previews pixel-identical.
   - Browser, classic canvas: draw, move, resize, type, Clear / Undo, row ✕, Delete in a field leaves the node,
     double-click a box types in its description, Enter adds no line break there but does in a text box's text,
     `width` change with Undo; the value survives reload and `graphToPrompt()`.
-  - `moss_run.py`: browser-drawn boxes → Layout Prompt and SnapRef Moss Region give an image bit-identical to the
+  - Generation: browser-drawn boxes → Layout Prompt and SnapRef Moss Region give an image bit-identical to the
     same graph with core Create Bounding Boxes.
   - Linked size: with Resolution Selector linked, `editor.kludgeBoxEditor.targetSize()` over its options, megapixels
     and multiples equals `ResolutionSelector.execute`; a `GetImageSize` link shows "unknown", then the run's size
