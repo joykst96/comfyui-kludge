@@ -1,7 +1,7 @@
 # Notes
 
 Measurements, test records, past bugs and approaches that were tried and dropped, per node. What to check after an
-update is in [MAINTENANCE.md](MAINTENANCE.md). Script and folder names under `output/` are in the author's setup.
+update is in [MAINTENANCE.md](MAINTENANCE.md).
 
 ## Spectrum
 
@@ -50,10 +50,10 @@ MiniMax H3 (2026-11-18):
   int8 step differences gained nothing.
 - A test without `pause_malloc_graph` reported a false 912 MB peak: pool memory is not counted and is reused by the
   next call.
-- Check done through `output\spectrum_int8\run.py` with Anima (8 images, 1024² and 1536²) and MOSS-Image SFT (8
+- Check with Anima (8 images, 1024² and 1536²) and MOSS-Image SFT (8
   images): bf16 bit-identical to the committed code (run with the change stashed), int8 25–32 dB from bf16 with the
-  same composition, hands and text. H3 t2v 864x480 int8 bit-identical to the test node
-  (`output\h3_accel\nodes\h3test\histq.py` mode `plain:i8:col:2`).
+  same composition, hands and text. H3 t2v 864x480 int8 bit-identical to the prototype it came from
+  (mode `plain:i8:col:2`).
 - Peak allocation, bf16 → int8: Anima 953 → 729 MB (1024²), 2,100 → 1,596 MB (1536²), MOSS 836 → 592 MB, H3
   1344x768 5 s sampler peak 5,673 → 3,951 MB (2.9 GB together with `history_size` 6), same speed.
 
@@ -98,7 +98,7 @@ MiniMax H3 (2026-11-18):
   (6.2 s without the node), 8.0 s without compile (7.2–7.9 s over runs). The SnapRef node took 12.9–15.5 s there and
   failed with Block Compile. Style mode with Block Compile 7.05 s, the same as cs.
 - Unload: after `/free` GPU memory went back to 1.3 GB from 7.0 GB in use after a run with two references.
-- Reference cache (2026-12-01, `memcache.py`, `memcache2.py`, against 58b092b): 12 images without Block Compile
+- Reference cache (2026-12-01, against 58b092b): 12 images without Block Compile
   bit-identical (one, mixed, two with weight, stitch, fidelity, SPEED; first image and cached reference); with Block
   Compile 14 of 14 (three pictures, SPEED) and 12 of 12 (six pictures, another set each time) bit-identical with the
   inductor caches off; with torch's on-disk cache on, 15.5–24 dB, also between runs that differ only in that cache.
@@ -125,7 +125,7 @@ MiniMax H3 (2026-11-18):
   called and no reference is recorded. A fresh server with SnapRef first and Role Ref KV after ran 64 + 64 images
   without error. Applying both on one model did not work either (server abort in one order, reference ignored in
   the other). Fixed 2026-12-07, next item.
-- Working next to Role Ref KV (2026-12-07, `output/snapref_rr_combo_20261207/`): `compute_attention` patched too
+- Working next to Role Ref KV (2026-12-07): `compute_attention` patched too
   (Role Ref KV's forward ends in it), the record pass checks that k has q's token count, a group-of-rows call is
   read as positive when it has extra keys, 0.45's `AttentionTensorContainer` inputs are taken, and our
   DIFFUSION_MODEL wrapper is moved outside Role Ref KV's. Checks:
@@ -150,7 +150,7 @@ MiniMax H3 (2026-11-18):
   labels since its simple node; "cs" meant nothing to people who had not read the weight format. Checks (2B bf16,
   CK, 832², 20 steps, v2s file, no Block Compile): cs, char, style and a char + style mix with the old values on
   the old code, the old values on the new code and the new labels on the new code, 4 of 4 bit-identical each.
-  Workflow 04 (saved with cs) opened with Character & Style; char / style / cs set in a loaded workflow showed and
+  A workflow saved with cs opened with Character & Style; char / style / cs set in a loaded workflow showed and
   queued as Character / Style / Character & Style. At the saved node width (210) the value fits and the widget name
   `mode_3` is cut short.
 - Mixed modes follow the SnapRef node's Mix (2026-12-08). Mix (SnapRef a8c3eba, 2026-12-02) reads a style picture
@@ -163,15 +163,14 @@ MiniMax H3 (2026-11-18):
     style picture's person leaked in either version; style about the same by eye (oil weak in both); ink weaker
     with the new rule on one character's bench scene (old black-and-white ink, new a green background, both seeds);
     that character framed closer. The extra style did not show here. Adopted to give the same pictures as the
-    SnapRef node (user's choice). 4.75 → 4.64 s per image with the same references; 2.9B (block 14) 7.18 s.
-  - Files: `output/snapref/stylefrom_20261208/` (`eq.py`, `qual.py`, sheets).
+    SnapRef node. 4.75 → 4.64 s per image with the same references; 2.9B (block 14) 7.18 s.
 - Widget order (2026-12-08): the inputs had grown by appending, so a picture's weight and mode sat apart (weight_2
   6th, mode_2 11th) and ref_in_uncond sat among them. New order: settings first, then weight and mode per picture.
   Tracing every commit found an older break: efff022 (0.1.2) put mode_2 / mode_3 before ref_in_uncond, so a
   workflow saved by 0.1.0 / 0.1.1 has opened since then with its ref_in_uncond value in mode_2 (true / false, which
   VALIDATE_INPUTS refuses) and ref_in_uncond off. The layout reader fixes that too.
-  Check (frontend 1.58.5, side server): six saved workflows, 0.1.0 layout (11 values), 0.1.2 (13), 0.1.9 (19, every
-  widget off its default), 0.1.9 with `strength` linked from a PrimitiveFloat, sidebar workflows 04 and 07. The
+  Check (frontend 1.58.5): six saved workflows, 0.1.0 layout (11 values), 0.1.2 (13), 0.1.9 (19, every
+  widget off its default), 0.1.9 with `strength` linked from a PrimitiveFloat, two workflows in real use. The
   `graphToPrompt` inputs of the node on the new code against the old code: identical for five; the 0.1.0 one changed
   only where the old code was wrong (mode_2 true -> same, ref_in_uncond false -> true). The first try left mode_2 at
   the value the frontend had put there by position; widgets an old layout lacks now get their defaults. Saving
@@ -179,9 +178,9 @@ MiniMax H3 (2026-11-18):
   labels): bit-identical to before the change.
   Same day, weight_1 moved up under fidelity (it belongs to the first picture; `mode` stays on top as the node-wide
   mode, not renamed to mode_1). The current order now has its BOOLEAN at index 5, and the order of the first
-  commit (ccc20fb, local only, but the author's 18080 ran it) became a fourth old layout. Checked again from expected
+  commit (ccc20fb, never released) became a fourth old layout. Checked again from expected
   values by name (the old code's results above equal them): 0.1.0, 0.1.2, 0.1.9, ccc20fb, current, 0.1.9 and
-  current with a linked strength, workflows 04 and 07: 9 of 9 as expected, save and reopen moved nothing, no
+  current with a linked strength, the two workflows in real use: 9 of 9 as expected, save and reopen moved nothing, no
   unknown-layout warning; API graphs bit-identical again.
 
 ## SnapRef Moss Region
@@ -222,13 +221,13 @@ MiniMax H3 (2026-11-18):
 - `strength` 0 is not the same as `enabled` off: the negative's tokens are still appended (at weight 0).
 - Across servers with Block Compile: 23–28 dB between fresh servers with different cache history, with and without
   this node.
-- Checks of 2026-11-29: scripts `r1_verify.py`, `r2_more.py`, `q3_compare.py`. By eye: `red neckerchief, red bow`
+- Checks of 2026-11-29. By eye: `red neckerchief, red bow`
   gives other neckwear; the 12 usual negatives written inline at `:-1` without the node: smudged, washed-out. SCENES
   (20, 2B and 2.9B) with the 12 negatives: no broken image. Bypass checked on frontend 1.58.5.
 
 ## Pose Editor
 
-- Female preset: `make_templates.py` made the first version from toyxyz's shipped mesh (a body type that no longer
+- Female preset: the first version was made from toyxyz's shipped mesh (a body type that no longer
   exists); 11% longer from neck to shoulder, it put the fitted shoulders 8 px inside the drawn points at 512x768.
   Without the matching `body_type`, a child preset gives a small adult and a male preset a hip turned 15°.
 - + Person: tries the full preset size first, then 0.9x steps down to max(160 px, a quarter of the full size); at
@@ -236,24 +235,24 @@ MiniMax H3 (2026-11-18):
   W/256). If nothing fits at the smallest size it takes the least overlapping spot (`overlaps: true`) and shows a red
   notice until the next edit. A wide first person leaves too little room on a square canvas (1024x1024, three women:
   the fourth gets the notice even at 195 px), the intended answer.
-- Checks of 2026-12-04 (`output/pose_editor_20261204`):
-  - `t_decode.py`: 44 poses (1–3 people, 4 canvas sizes, joints jittered): all 1494 joints found, mean error 0.12 px,
+- Checks of 2026-12-04:
+  - Decode: 44 poses (1–3 people, 4 canvas sizes, joints jittered): all 1494 joints found, mean error 0.12 px,
     max 2.3 px (a disc overlapping another). With the body presets 1492: one eye jittered to 0.5 px from the other in
     a small three-person picture, and its ear, attached through the eye.
-  - `t_presets2.py`: each preset at 512x768 and 1024x1024 decodes to 18 of 18 joints (max 0.2 px) and lifts with no
-    limb depth for female (2 cm on the legs for male), head pitch under 1°; `presets_sheet2.png`.
-  - `t_fit.py` (512x768): limb depth under 1 cm on its own body type; shoulders within 1.4 px of the drawn points,
+  - Presets: each preset at 512x768 and 1024x1024 decodes to 18 of 18 joints (max 0.2 px) and lifts with no
+    limb depth for female (2 cm on the legs for male), head pitch under 1°.
+  - Fit (512x768): limb depth under 1 cm on its own body type; shoulders within 1.4 px of the drawn points,
     hips 0.2 px, wrists and ankles 3 px. The female preset on toyxyz's mesh (the old default) was 5 px off at the
-    shoulders. `fit_v2.png`.
-  - `place_harness.mjs` runs the editor's own `placePerson` (imports stripped, `node:vm`) adding up to 4 people
+    shoulders.
+  - A Node harness runs the editor's own `placePerson` (imports stripped, `node:vm`) adding up to 4 people
     (three women, or male, child, female) on 512x512, 512x768, 1024x1024, 1280x512, 1536x640 and a crowded 512x512;
-    `t_place.py placed.json` checks each of the 41 steps: boxes at least 17 px apart, inside the canvas, every person
+    a checker goes through each of the 41 steps: boxes at least 17 px apart, inside the canvas, every person
     decoded with its own 18 joints within 3 px, one 3D body each. 0 failures; the notice on 4 steps (512x512 4th
     person both orders, 1024x1024 4th woman, the crowded case). In the browser the same, and Undo cleared it.
   - Three poses saved with the first female preset draw the same picture, pixel for pixel, after the preset change.
   - Browser: double-click hides a joint (the output and the 3D body leave it out); `width` change rescales and
     centers the pose; an API prompt with missing joints (`null`) draws the rest.
-- Box pick and group move (2026-12-06, browser, kludge-only side server): a box over one arm picked shoulder, elbow
+- Box pick and group move (2026-12-06, browser): a box over one arm picked shoulder, elbow
   and wrist (white rings); dragging the elbow moved the three by the same offset and nothing else, one Undo step,
   Undo restored the pose exactly; dragged far left, the group stopped with its leftmost joint at x 0 and kept its
   shape; a click on empty space cleared the pick; two people's hips picked with box + Shift box (Shift sent through
@@ -272,50 +271,50 @@ MiniMax H3 (2026-11-18):
   sticking out sideways past the widest cranium point more than 1 cm above the eyes, seeded at the most lateral
   vertex), the centre of its side-view extent, cast sideways onto the outermost surface. Against toyxyz's landmarks:
   eyes and nose within 2.2 mm, ears 7–8 mm (5 mm higher, 4 mm further out and back).
-- Switch to Meta's files (2026-12-04, `output/mhr_meta_assets_20261204`, `output/mhr_assets_cmp_20261204`):
-  `cmp_new.py`: names, parents and faces equal; vertices (with toyxyz's 20 coefficients added), identity basis,
-  local transforms, skin matrix and twist weights within 4.1e-7 m / 1.8e-7. `t_assets.py`: 4 OpenPose pictures (one
+- Switch to Meta's files (2026-12-04):
+  Names, parents and faces equal; vertices (with toyxyz's 20 coefficients added), identity basis,
+  local transforms, skin matrix and twist weights within 4.1e-7 m / 1.8e-7. Renders of 4 OpenPose pictures (one
   with two people) on all body types from toyxyz's file, the new file, and the new file with toyxyz's face points:
   the last matches the first (at most 1 level apart except 0–2 pixels on triangle edges), so only the face points
   changed anything: 0.13–0.76% of pixels, all on the head, fitted 1.3–2.6° less nodded (yaw 0.4°, roll 0).
-  `t_server.py`: with the toyxyz and RS packs disabled, the server picture equals the direct render and 3D Pose
+  Through the server, with the toyxyz and RS packs disabled, the server picture equals the direct render and 3D Pose
   Editor renders the 3D Body picture to the same bits.
-- Lift (`output/pose3d_openpose_20261204`): `t3_lift.py`, 60 random synthetic poses: mean bone-direction error 18.0°
+- Lift: 60 random synthetic poses: mean bone-direction error 18.0°
   at tolerance 0.8 (17.3° at 0.9, 18.5° at 0.7), 8% of bones off by more than 45°; left flat 29.7° and 25%.
-  `t9_gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the pose in 6
+  Generation (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102): the 3D body followed the pose in 6
   of 6 pictures, the OpenPose picture fed directly in 2 of 6.
-- Where the lift breaks (2026-12-06, `output/role_ref_kv_pose_20261206/kludge_route.py`, keypoints placed by hand on 5
+- Where the lift breaks (2026-12-06, keypoints placed by hand on 5
   GPT illustrations, render outline 2 px → black lines → Anima Role Ref KV, seeds 101/102): only the jump with arms up
   came out as drawn (2 of 10). A side-view runner's front arm folded to the face; lying prone facing the camera
   became a body lying on its side; legs crossed on the floor tangled and the feet left the frame; a head turned back
   over the shoulder nodded down so the face was hidden. All are poses whose limbs or trunk lie along the view axis.
   Earlier 7 near-frontal poses: 14 of 14.
-  Hand-correcting the lifted pose the way the 3D Pose Editor would (`pose3d_fix.py`: per-bone depth sign or depth
+  Hand-correcting the lifted pose the way the 3D Pose Editor would (per-bone depth sign or depth
   step, head yaw/pitch, one 2D neck move, camera back 0.5 m; rendered through `3D Pose Editor` with 3D keypoints)
   brought it to 8 of 10, cross-legged half right (knees not spread). What the lift got wrong: depth steps are near 0
   when a bone is drawn at full length even if the body lies along the view axis (prone body came out on its side),
   so the sign heuristics have nothing to work with; a profile with one eye/ear left the head at rest (facing the
   camera); a neck keypoint drawn high above the shoulders makes the shoulders shrug around the head. Turning the head
   alone 70° over the shoulder still came out bowed in Anima; 45° with the chin up 15° showed the face.
-- Face id bits (`output/pose3d_fid_20261204`): until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its
+- Face id bits: until 2026-12-04 the id had 17 bits (131,071 faces); a body plus its
   outline hull is about 55k faces, so from the 3rd person on ids wrapped into other bodies' faces: outlines vanished
   and the 4th/5th body was smeared with other faces' colors. Now 23 id bits and 40 depth bits (steps of 2^-36 in
-  1/z, depths down to 1/16 m). `t_fid.py` differing pixels for 1–5 people: 0 for every N (17-bit: 0, 0, 17k, 53k,
-  98k); `t_same.py`: one or two people, all body types, close cameras (0.6 m) bit-identical to the 17-bit version.
-- Body types (`output/pose3d_bodyshape_20261204`): the coefficients of `female`, `male` and `child` are in MHR's own
+  1/z, depths down to 1/16 m). Differing pixels for 1–5 people: 0 for every N (17-bit: 0, 0, 17k, 53k,
+  98k); one or two people, all body types, close cameras (0.6 m) bit-identical to the 17-bit version.
+- Body types: the coefficients of `female`, `male` and `child` are in MHR's own
   shape space, so they give the same body from Meta's file (coefficients 0) and from toyxyz's (its own 20); `mhr` is
-  all zeros. The RS mesh has no coefficients. `table_*.png` (what each component does), `compare.png`,
-  `child_poses2.png` (squatting creases the same way on the adult body, a skinning limit). `gen.py` (same LLLite
-  settings, same OpenPose on the old default body and the new type, `gen_sheet_*.jpg`): poses followed alike except a
+  all zeros. The RS mesh has no coefficients. A squatting child creases the same way as the
+  adult body (a skinning limit). Generation (same LLLite settings, same OpenPose on the old default body and the
+  new type): poses followed alike except a
   child with arms straight up, which became hands behind the head on the child body (0 of 2 against 2 of 2). Male
   gave broader shoulders and arms, child a bigger head and shorter legs; adult women changed little.
 - Bone scaling: skinning the rest pose of a scaled body reproduces its vertices (~2e-7 m). `female` keeps the female
   preset's bones except 12% narrower collarbones (neck to shoulder 11% shorter than drawn), which
   `proportion_tolerance` 0.8 absorbs: the preset still lifts straight (0°).
-- `Poser` (`output/pose3d_link_20261204`): until 2026-12-04 `rotate_world` used the transpose, the inverse only to
+- `Poser`: until 2026-12-04 `rotate_world` used the transpose, the inverse only to
   the float32 precision of the asset's quaternions; over the spine iterations poses drifted from rotations
   (determinant down to 0.976) and limbs came out up to 1.7% short. Since the fix bone lengths hold to 1e-7; pictures
-  differ from before by 2–4% of pixels, mask IoU 0.99 or more (`fitcheck.py`, `beforeafter.py`, `before_after.jpg`).
+  differ from before by 2–4% of pixels, mask IoU 0.99 or more.
 - `pose3d` output: Poser's rotations and root offset, `procedural: false` per person, the render camera (at the
   origin, looking along -Z; the target on that axis at the mean pelvis depth so the editor orbits about the bodies),
   the same camera as `home_camera`, and `floor_y` (the lowest ankle minus the rest ankle height) for the editor's
@@ -327,32 +326,30 @@ MiniMax H3 (2026-11-18):
 - Bodies come from `pose3d.get_body` / `BODY_TYPES` when they exist, else the `mhr_female` / `mhr_male` files.
 - At the end of a wrist drag the twist about the forearm moves from `*_wrist` to `*_wrist_twist`, the bone the
   forearm twist bones follow.
-- Checks of 2026-12-04 (`output/pose3d_editor_20261204`; the mesh came from the toyxyz folder then):
-  - `editor_vs_output.png`, `editor_vs_output_bodies.png` (three body types in one scene): Run → Preview Image
+- Checks of 2026-12-04 (the mesh came from the toyxyz folder then):
+  - Editor view against the output (also three body types in one scene): Run → Preview Image
     matches the editor view in pose and viewpoint.
-  - `check_js.py`: JS and Python equal to 1.2e-5 m. Fitting the same pose from its 18 keypoints (`keypoints` path)
+  - JS and Python equal to 1.2e-5 m. Fitting the same pose from its 18 keypoints (`keypoints` path)
     puts joints within 1.0 cm on average (2.9 cm max) but loses hand, foot and twist orientation (mask IoU 0.63): a
     fallback only.
-  - `check_payload.py`: rotations 1.3e-7, vertices 6e-8. Without `get_body` in `pose3d.py` the bodies are
+  - Payload: rotations 1.3e-7, vertices 6e-8. Without `get_body` in `pose3d.py` the bodies are
     female/male and the render still works.
   - Mirror: mirrored bone positions equal the reflected originals (0.0 mm). Undo restores the pose.
-  - `gen.py` (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102), each pose through this node and
-    through its `openpose` output → OpenPose to 3D Body (`sheet_reach.jpg`, `sheet_behind.jpg`,
-    `sheet_leanback.jpg`, `sheet_stride34.jpg`): the control picture always shows the pose as set, but the LLLite
+  - Generation (Anima 2B int8 convrot, Spectrum, LLLite strength 1, seeds 101/102), each pose through this node and
+    through its `openpose` output → OpenPose to 3D Body: the control picture always shows the pose as set, but the LLLite
     follows depth only partly: an arm pointing at the camera came out 1 of 2 (0 of 2 through OpenPose to 3D Body),
     hands behind the back 2 of 2 either way, a lean back 0 of 2 either way.
-- `pose3d_in` (2026-12-04, `output/pose3d_link_20261204`): Pose Editor → OpenPose to 3D Body (male) → 3D Pose Editor
-  → Preview Image: the first run loads the input's pose and camera into the view and the picture matches it
-  (`browser/run1_follow.png`); turning the right shoulder switches to the orange line and the next run renders the
-  turned arm (`run2_edited.png`); Follow input shows the input again at once and the next run equals the first bit
-  for bit; an edited pose still renders after reloading (`re_edited_reloaded.png`) and Follow input without a stored
-  input switches back on the next run; an old-format workflow loads and renders its own pose (`old_workflow.png`);
+- `pose3d_in` (2026-12-04): Pose Editor → OpenPose to 3D Body (male) → 3D Pose Editor
+  → Preview Image: the first run loads the input's pose and camera into the view and the picture matches it; turning the right shoulder switches to the orange line and the next run renders the
+  turned arm; Follow input shows the input again at once and the next run equals the first bit
+  for bit; an edited pose still renders after reloading and Follow input without a stored
+  input switches back on the next run; an old-format workflow loads and renders its own pose;
   Reset view returns to the input's camera.
 - Load input button (2026-12-06), replacing Follow input: before it the editor saw `pose3d_in` only when the node
   ran, which needed something connected to its outputs. The node cannot be a partial-run target itself (the server
   accepts only `OUTPUT_NODE` targets, `execution.validate_prompt`), and making it an output node would render it on
-  every run, so the button queues the upstream chain plus core `PreviewAny`. Browser check (kludge-only server,
-  LoadImage `Pose_1.png` → OpenPose to 3D Body → 3D Pose Editor, nothing on the outputs): the click ran only
+  every run, so the button queues the upstream chain plus core `PreviewAny`. Browser check (LoadImage of an OpenPose
+  picture → OpenPose to 3D Body → 3D Pose Editor, nothing on the outputs): the click ran only
   LoadImage, OpenPose to 3D Body and the helper (history), loaded the pose, set width/height to the input's 512×512;
   the widget value equals the one a full run (with Preview Image on `image`) leaves, character for character. After
   a Mirror (orange line) the button went back to following and the same value (283 ms, cached upstream). Errors are
@@ -368,11 +365,11 @@ MiniMax H3 (2026-11-18):
 - Editor colors: one hue per number; the preview keeps core's (the first palette color, else grey). Palettes are kept
   in the JSON but not edited. Untested: a `background` of another aspect ratio (drawn stretched in the editor, as
   core's preview does).
-- Checks of 2026-12-05 (`output/legacy_bbox_editor/`): `compare_core.py` cases 1024² with two obj boxes and a text
+- Checks of 2026-12-05: against core, cases 1024² with two obj boxes and a text
   box, 832x1216 with odd pixel values and a full-canvas box, and the browser-drawn boxes, all equal. Browser: three
   boxes drawn, box 03 set to `text`, a box moved (clamped at the edge) and one resized by a corner; Clear then Undo
   brings all four back; `width` 1024 → 512 halves every box's x / width, Undo restores; the value survives opening
-  the saved workflow file (`app.handleFile`). `moss_run.py` (two `obj`, one `text`; `character_boxes` "1, 2"; Base
+  the saved workflow file (`app.handleFile`). Generation (two `obj`, one `text`; `character_boxes` "1, 2"; Base
   int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22): bit-identical, and the image follows the boxes (the
   girl in a red coat left, the boy with a scarf right, HELLO across the top).
 - 2026-12-07, linked width / height. Problem found in use: Resolution Selector (2:3, 9:16, ...) linked to the
@@ -385,33 +382,33 @@ MiniMax H3 (2026-11-18):
   `ResolutionSelector.execute`, all equal; 16:9 ↔ 2:3 changes follow on the next redraw (box 01 moved by one pixel
   after the round trip, the known rounding); `GetImageSize` linked: "unknown" keeps the saved shape, then
   `onExecuted({dims: [832, 1248]})` takes it; `run()` outputs unchanged for a matching shape, the warning only on a
-  mismatch. With all four nodes on the Resolution Selector (2:3, 1.5 MP → 1024x1536), the sidebar workflow 09
-  gave both girls standing inside their boxes, no Region warning (`output/moss/layout_snapref_00005_.png`).
+  mismatch. With all four nodes on the Resolution Selector (2:3, 1.5 MP → 1024x1536), a MOSS layout
+  workflow gave both girls standing inside their boxes, no Region warning.
 
-- 2026-12-07, wrapped fields. Asked for after the MOSS layout test (`model_docs/moss-image.md`: whole character
+- 2026-12-07, wrapped fields. Needed after a MOSS layout test (whole character
   descriptions and actions go in the box captions), which made descriptions of 200+ characters that a one-line
-  input could not show. Two ideas from the user: wrap the list's fields, or edit inside the box on the canvas
+  input could not show. Two options: wrap the list's fields, or edit inside the box on the canvas
   (double-click). Took the first: a box is 150-200 px wide on the node and overlapping boxes make a double-click
-  ambiguous; double-click now only jumps to the list field. Checks (browser, workflow 09, classic canvas): a
+  ambiguous; double-click now only jumps to the list field. Checks (browser, a MOSS layout workflow, classic canvas): a
   214-character description typed after double-clicking box 02 wraps to 5 lines, Enter added nothing, selecting
   box 01 closed it to one line; geometry in `graphToPrompt()` unchanged; a text box's text kept `HELLO
 WORLD`;
   Backspace / Delete in a field left the node; a new box's field takes the typing at once; Undo steps back the edits.
-  Same day, at the user's request: the label on the canvas wraps to the box's width (`wrapText`: at spaces and line
+  Same day: the label on the canvas wraps to the box's width (`wrapText`: at spaces and line
   breaks, between characters for a word wider than the line) and ends in "…" when it is taller than the box.
   Checked by eye: a Korean description in box 01, the 214-character English one in box 02 (12 lines), and a small
   text box with `OPEN
 24 HOURS EVERY DAY OF THE WEEK` showing two lines and "…".
-  Then (user: the canvas zooming in and out as a field opened was distracting): the open field no longer grows its
+  Then, as the canvas zooming in and out when a field opened was distracting: the open field no longer grows its
   row; it floats over the editor, bottom on its own place, growing upward over the canvas. Checked: the canvas stayed
   388x484 px with box 02's 223-character description open (5 lines); the open field's bottom matched its slot at
   100% and 60% graph zoom; selecting box 01 put box 02's field back in its row.
 
 ## README pictures
 
-`docs/*.webp`, made 2026-12-06 by `output/readme_figs_20261206/gen.py` (API, CK) and `compose.py`. `docs/` is in
+`docs/*.webp`, made 2026-12-06 through the API (CK) and composed afterwards. `docs/` is in
 `.comfyignore`, so the Registry package leaves it out.
-- `pose3d_chain.webp`: `input/pose3d/op_sit.png` (synthetic OpenPose) → OpenPose to 3D Body (female, tolerance 0.8) →
+- `pose3d_chain.webp`: a synthetic sitting OpenPose picture → OpenPose to 3D Body (female, tolerance 0.8) →
   Anima 2B (INT8 Quantize convrot, Spectrum), 3D pose LLLite strength 1, 768x1152, seed 101. Seeds 101–104 all sat
   with the arm reaching forward.
 - `snapref_moss_region.webp`: the touching-boxes case (rose / azure, Codex-made original characters), MOSS-Image Base
@@ -461,13 +458,13 @@ comfy-cli through uvx, `node validate` and `node pack`:
   lines 48 -> 27, all of them code (renderer uniform binding, the controls' `fn.bind(this)` handlers and
   `connect(domElement)`), none in strings or comments. The script writes those 27 calls as `obj["bind"](...)`;
   reversing that and dropping the header gives esbuild's unrewritten output byte for byte. Same in
-  `pose3d_editor.js` (SkinnedMesh bind). Browser check on 18080 (fresh page, module had 26 exports): body loads,
+  `pose3d_editor.js` (SkinnedMesh bind). Browser check (fresh page, module had 26 exports): body loads,
   orbit drag moves the camera, a ring drag on the left elbow sets `l_lowarm`, a run through Preview Image succeeds
   and shows the turned forearm, no console errors from the pack.
 - 2026-12-07, 0.1.8 (three.js bundle with no dot-form `.bind(`/`.connect(`, SnapRef on the same model as Anima Role
   Ref KV): 29 files, the same list as 0.1.7. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/
   `.send(` outside docs found nothing, and none in the unpacked `node.zip` either (README included); validate passed;
-  ruff E701/E702/E703 clean; `tools/check_locales.py` on 18080: ko 13 nodes ok (no tooltip changed since 0.1.7).
+  ruff E701/E702/E703 clean; `tools/check_locales.py`: ko 13 nodes ok (no tooltip changed since 0.1.7).
   Read `include_status_reason=true` after the publish: the goal is "Passed automated checks" and Active.
   Result: pushed 11:49 UTC, Actions publish succeeded in under a minute, the version sat at Pending for 60-70 min,
   then Active with "Passed automated checks" (first Active version since 0.1.4). So the property-form rewrite is
@@ -477,6 +474,6 @@ comfy-cli through uvx, `node validate` and `node pack`:
   wrapped description fields, double-click to type, labels wrapped on the canvas): 30 files, 0.1.8's list plus
   `web/snapref_modes.js`. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
   docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean;
-  `tools/check_locales.py` (8199, after the last tooltip change): ko 13 nodes ok.
+  `tools/check_locales.py` (after the last tooltip change): ko 13 nodes ok.
   Result: pushed 15:46 UTC (f327fe3), Actions publish succeeded in about 40 s, then Pending (scan result not read
   yet when written).

@@ -24,7 +24,7 @@ const LAYOUTS = [
   // 0.1.3 - 0.1.9 (27ec4dd, pictures 4-6 appended)
   [...HEAD, "weight_1", "weight_2", "weight_3", "multi_layout", "ref_megapixels", "ref_caption", "mode_2", "mode_3",
    "ref_in_uncond", "weight_4", "weight_5", "weight_6", "mode_4", "mode_5", "mode_6"],
-  // ccc20fb (never released or pushed; in use on the author's server for an afternoon)
+  // ccc20fb (never released; the first try at the 0.1.10 order)
   [...HEAD, "ref_in_uncond", "multi_layout", "ref_megapixels", "ref_caption", "weight_1", ...PER_PICTURE],
 ];
 // The current order (snapref.py): HEAD, weight_1, ref_in_uncond, multi_layout, ref_megapixels, ref_caption,
