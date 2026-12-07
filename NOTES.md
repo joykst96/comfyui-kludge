@@ -387,7 +387,7 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `#security-review-council`; on 2026-12-07 133 such issues were open and 19 closed. Practical-Tools (#312, the same
   `.bind(`/`.connect(` false positive) was closed with every version still Flagged; valyda-protocol (#207) went Active
   once a version came back with no findings.
-- 2026-12-07, three.js bundle rebuilt to clear the findings (`tools/build_three_bundle.mjs`, not yet released):
+- 2026-12-07, three.js bundle rebuilt to clear the findings (`tools/build_three_bundle.mjs`, released in 0.1.8):
   rebuilding the old entry with three 0.187.0 + esbuild 0.25.12 gave a byte-identical copy of the shipped bundle
   first. Named exports only (the 26 names `pose3d_editor.js` uses) instead of `export *`: 1.79 MB -> 1.28 MB, match
   lines 48 -> 27, all of them code (renderer uniform binding, the controls' `fn.bind(this)` handlers and
@@ -396,3 +396,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `pose3d_editor.js` (SkinnedMesh bind). Browser check on 18080 (fresh page, module had 26 exports): body loads,
   orbit drag moves the camera, a ring drag on the left elbow sets `l_lowarm`, a run through Preview Image succeeds
   and shows the turned forearm, no console errors from the pack.
+- 2026-12-07, 0.1.8 (three.js bundle with no dot-form `.bind(`/`.connect(`, SnapRef on the same model as Anima Role
+  Ref KV): 29 files, the same list as 0.1.7. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/
+  `.send(` outside docs found nothing, and none in the unpacked `node.zip` either (README included); validate passed;
+  ruff E701/E702/E703 clean; `tools/check_locales.py` on 18080: ko 13 nodes ok (no tooltip changed since 0.1.7).
+  Read `include_status_reason=true` after the publish: the goal is "Passed automated checks" and Active.
