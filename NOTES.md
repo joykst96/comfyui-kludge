@@ -482,3 +482,6 @@ comfy-cli through uvx, `node validate` and `node pack`:
   the same list as 0.1.9. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
   docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean; no tooltip
   text or locale key changed since 0.1.9 (inputs only reordered). 0.1.9 was still Pending (42 min) at the time.
+- 2026-12-08, 0.1.0–0.1.8 deleted on the Registry (every version needs ComfyUI 0.45 and newer versions read older
+  workflows, so the latest covers them). 0.1.9 kept as the fallback while 0.1.10 was Pending. The version list now
+  shows 0.1.9 and 0.1.10; a deleted version's own record stays readable with status `NodeVersionStatusDeleted`.
