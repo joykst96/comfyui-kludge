@@ -460,3 +460,5 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `web/snapref_modes.js`. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
   docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean;
   `tools/check_locales.py` (8199, after the last tooltip change): ko 13 nodes ok.
+  Result: pushed 15:46 UTC (f327fe3), Actions publish succeeded in about 40 s, then Pending (scan result not read
+  yet when written).
