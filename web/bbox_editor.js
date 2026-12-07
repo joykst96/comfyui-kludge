@@ -75,6 +75,38 @@ function linkedValue(node, name) {
   return { value: null, from: "unknown" };
 }
 
+// Lines of `text` that fit: the first in firstW px, the rest in restW, at most maxLines (the last ending in "…" when
+// text is left over). Breaks at spaces and at line breaks; a word wider than the line (or text without spaces, such
+// as Korean or Chinese without them) breaks between characters.
+function wrapText(ctx, text, firstW, restW, maxLines) {
+  const fits = (s, k) => ctx.measureText(s).width <= (k === 0 ? firstW : restW);
+  const lines = [];
+  let cut = false;
+  for (const para of String(text).split(/\r\n|\r|\n/)) {
+    let line = "";
+    for (const word of para.split(/(\s+)/)) {
+      if (!word) continue;
+      if (fits(line + word, lines.length)) { line += word; continue; }
+      if (line.trim()) { lines.push(line.trimEnd()); line = ""; }
+      if (/^\s+$/.test(word)) continue;
+      for (const ch of word) { // longer than a line: by characters
+        if (line && !fits(line + ch, lines.length)) { lines.push(line); line = ""; }
+        line += ch;
+      }
+    }
+    lines.push(line.trimEnd());
+    if (lines.length > maxLines) { cut = true; break; }
+  }
+  if (lines.length > maxLines) cut = true;
+  const out = lines.slice(0, maxLines);
+  if (cut && out.length) {
+    let last = out[out.length - 1];
+    while (last && !fits(last + "…", out.length - 1)) last = last.slice(0, -1);
+    out[out.length - 1] = last + "…";
+  }
+  return out;
+}
+
 function cleanBox(b) {
   const m = b?.metadata && typeof b.metadata === "object" ? b.metadata : {};
   let x = Number(b?.x) || 0, y = Number(b?.y) || 0, w = Number(b?.width) || 0, h = Number(b?.height) || 0;
@@ -608,6 +640,9 @@ class BoxEditor {
       const m = b.metadata;
       const label = m.type === "text" && m.text ? `"${m.text}"${m.desc ? " — " + m.desc : ""}` : m.desc;
       if (label && w > tw + 12) {
+        // wrapped to the box's width (the first line beside the number tag); "…" when it is taller than the box
+        const lh = fs + 3;
+        const lines = wrapText(ctx, label, w - tw - 8, w - 8, Math.max(1, Math.floor((h - 4) / lh)));
         ctx.save();
         ctx.beginPath();
         ctx.rect(x0, y0, w, h);
@@ -615,7 +650,7 @@ class BoxEditor {
         ctx.fillStyle = "#fff";
         ctx.shadowColor = "#000";
         ctx.shadowBlur = 3;
-        ctx.fillText(label, x0 + tw + 4, y0 + 2);
+        lines.forEach((ln, k) => ctx.fillText(ln, k === 0 ? x0 + tw + 4 : x0 + 4, y0 + 2 + k * lh));
         ctx.restore();
       }
     });

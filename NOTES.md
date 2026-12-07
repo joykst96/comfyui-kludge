@@ -360,6 +360,11 @@ MiniMax H3 (2026-11-18):
   box 01 closed it to one line; geometry in `graphToPrompt()` unchanged; a text box's text kept `HELLO
 WORLD`;
   Backspace / Delete in a field left the node; a new box's field takes the typing at once; Undo steps back the edits.
+  Same day, at the user's request: the label on the canvas wraps to the box's width (`wrapText`: at spaces and line
+  breaks, between characters for a word wider than the line) and ends in "…" when it is taller than the box.
+  Checked by eye: a Korean description in box 01, the 214-character English one in box 02 (12 lines), and a small
+  text box with `OPEN
+24 HOURS EVERY DAY OF THE WEEK` showing two lines and "…".
 
 ## README pictures
 
