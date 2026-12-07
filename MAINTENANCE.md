@@ -477,8 +477,9 @@ Written from the idea only; checks are against the core model (same output witho
   `stopPropagation`), or Delete / Backspace would remove the node. The fields are textareas: the description drops
   line breaks (Enter does nothing, a pasted break becomes a space) so its value stays one line as before; the text to
   render keeps them (MOSS-Image takes `
-` in an item's text as a line break). The selected row opens (wrapped, up to
-  8 lines); `dblclick` on the editor canvas is stopped there so the graph does not open its node search.
+` in an item's text as a line break). The selected row's field opens (wrapped, up to
+  8 lines) as a box floating over the editor (`position: absolute` in the root, placed from the slot's `offsetTop`
+  minus the list's scroll), so the list and the canvas keep their size; the root must stay the positioned parent; `dblclick` on the editor canvas is stopped there so the graph does not open its node search.
 - Resizing the canvas rescales and rounds the stored pixels (many changes can move an edge a pixel; Undo restores).
   Python does the same rescale for API prompts. Editor colors are its own; the preview keeps core's.
 - Linked `width` / `height`: `linkedValue` in the JS follows the link (`graph.getLink`, old `Reroute` nodes) and reads

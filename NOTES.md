@@ -365,6 +365,10 @@ WORLD`;
   Checked by eye: a Korean description in box 01, the 214-character English one in box 02 (12 lines), and a small
   text box with `OPEN
 24 HOURS EVERY DAY OF THE WEEK` showing two lines and "…".
+  Then (user: the canvas zooming in and out as a field opened was distracting): the open field no longer grows its
+  row; it floats over the editor, bottom on its own place, growing upward over the canvas. Checked: the canvas stayed
+  388x484 px with box 02's 223-character description open (5 lines); the open field's bottom matched its slot at
+  100% and 60% graph zoom; selecting box 01 put box 02's field back in its row.
 
 ## README pictures
 

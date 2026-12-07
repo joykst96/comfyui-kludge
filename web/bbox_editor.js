@@ -139,7 +139,7 @@ class BoxEditor {
     };
     this.root = el("div", {}, {
       display: "flex", flexDirection: "column", gap: "4px", width: "100%", height: "100%",
-      boxSizing: "border-box", minHeight: "0",
+      boxSizing: "border-box", minHeight: "0", position: "relative", // an open text field is placed in the root
     });
     const bar = el("div", {}, { display: "flex", flexWrap: "wrap", gap: "3px", alignItems: "center" });
     const button = (label, title, fn) => {
@@ -168,6 +168,7 @@ class BoxEditor {
       overflow: "hidden", textOverflow: "ellipsis",
     });
     this.root.append(bar, this.wrap, this.list, this.info);
+    this.list.addEventListener("scroll", () => this.fitRows());
 
     const c = this.canvas;
     c.addEventListener("pointerdown", (e) => this.onDown(e));
@@ -218,15 +219,18 @@ class BoxEditor {
         this.renderList();
         this.changed();
       });
-      // A textarea: one clipped line while the row is not selected, the whole text wrapped while it is.
+      // A textarea: one clipped line while the row is not selected, the whole text wrapped while it is. The open
+      // one floats over the editor (see fit), so opening it changes no row's height and the canvas keeps its size.
       // The description stays one line of text (Enter and pasted line breaks become spaces), as before; the text to
       // render keeps its line breaks (MOSS-Image takes "\n" in an item's text as a line break).
       const field = (key, placeholder, flex, multiline) => {
         const inp = el("textarea", { value: b.metadata[key] ?? "", placeholder, title: placeholder, rows: 1, spellcheck: false },
-          { ...this.btnStyle, cursor: "text", flex, minWidth: "0", padding: "1px 4px", resize: "none",
+          { ...this.btnStyle, cursor: "text", width: "100%", padding: "1px 4px", resize: "none",
             overflow: "hidden", lineHeight: `${LINE}px`, height: `${LINE + 4}px`, fontFamily: "inherit",
-            boxSizing: "border-box", alignSelf: "flex-start" });
-        inp.kludgeKey = key;
+            boxSizing: "border-box", display: "block", margin: "0" });
+        const slot = el("div", {}, { flex, minWidth: "0", height: `${LINE + 4}px` }); // keeps the field's place
+        slot.append(inp);
+        inp.kludgeSlot = slot;
         let before = null;
         inp.addEventListener("focus", () => {
           before = this.snapshot();
@@ -253,7 +257,7 @@ class BoxEditor {
         });
         // keys typed here belong to the field, not to the graph's shortcuts (Delete would remove the node)
         inp.addEventListener("keydown", (e) => e.stopPropagation());
-        return inp;
+        return slot;
       };
       const desc = field("desc", "description", "2 1 0", false);
       row.append(num, type, desc);
@@ -270,20 +274,28 @@ class BoxEditor {
   }
 
   // Open (wrapped, as tall as its text up to MAX_LINES) or closed (one clipped line) text field.
+  // The open one is taken out of the row (position absolute in the root, which also lifts it out of the list's
+  // scroll clip) over its own place, growing upward over the canvas, or downward when there is no room above.
   fit(inp, open) {
-    const closed = `${LINE + 4}px`; // line + padding + border (border-box)
+    const closedH = LINE + 4; // line + padding + border (border-box)
+    const st = inp.style;
     inp.wrap = open ? "soft" : "off";
-    inp.style.whiteSpace = open ? "pre-wrap" : "pre";
+    st.whiteSpace = open ? "pre-wrap" : "pre";
     if (!open) {
-      if (inp.style.height !== closed) inp.style.height = closed;
-      inp.style.overflowY = "hidden";
+      Object.assign(st, { position: "", left: "", top: "", width: "100%", zIndex: "", boxShadow: "",
+        height: `${closedH}px`, overflowY: "hidden" });
       if (document.activeElement !== inp) { inp.scrollLeft = 0; inp.scrollTop = 0; }
       return;
     }
-    inp.style.height = closed; // measure from one line
-    const need = inp.scrollHeight + 2, cap = LINE * MAX_LINES + 4;
-    inp.style.height = `${Math.min(need, cap)}px`;
-    inp.style.overflowY = need > cap ? "auto" : "hidden";
+    const slot = inp.kludgeSlot;
+    const left = slot.offsetLeft, top = slot.offsetTop - this.list.scrollTop; // offsetParent is the root
+    Object.assign(st, { position: "absolute", left: `${left}px`, width: `${slot.offsetWidth}px`, zIndex: "5",
+      boxShadow: "0 2px 8px rgba(0,0,0,0.6)", height: `${closedH}px` });
+    const need = inp.scrollHeight + 2, cap = LINE * MAX_LINES + 4; // measured at the final width
+    const h = Math.min(need, cap);
+    st.height = `${h}px`;
+    st.overflowY = need > cap ? "auto" : "hidden";
+    st.top = `${top + closedH - h >= 0 ? top + closedH - h : top}px`;
   }
 
   // The selected box's row and a row being typed in are open, the others closed.
