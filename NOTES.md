@@ -475,8 +475,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `web/snapref_modes.js`. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
   docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean;
   `tools/check_locales.py` (after the last tooltip change): ko 13 nodes ok.
-  Result: pushed 15:46 UTC (f327fe3), Actions publish succeeded in about 40 s, then Pending (scan result not read
-  yet when written).
+  Result: pushed 15:46 UTC (f327fe3), Actions publish succeeded in about 40 s, then Pending; Active with "Passed
+  automated checks" when read about 80 min after the push.
 - 2026-12-08, 0.1.10 (SnapRef widgets in a readable order, workflows from every older version read by name, which
   also fixes 0.1.0 / 0.1.1 workflows opening with ref_in_uncond in mode_2; notes cleaned of local details): 30 files,
   the same list as 0.1.9. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(` outside
