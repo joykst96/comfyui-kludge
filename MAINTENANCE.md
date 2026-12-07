@@ -232,6 +232,14 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
   a trained combination, follow that.
 - Picture inputs are appended after the older optional inputs so saved workflows keep their widget order: keep
   appending.
+- Mode names: the widgets show the SnapRef node's labels (`MODES`: Character & Style / Character / Style); `apply`
+  turns them into the file's keys (cs / char / style) before anything else. Older workflows hold the keys:
+  `VALIDATE_INPUTS` takes the six mode inputs, which makes ComfyUI skip its list check for them (`execution.py`,
+  inputs named in `VALIDATE_INPUTS` are left to it), and `web/snapref_modes.js` rewrites the old values when such a
+  workflow is opened. Silent break: if core stops skipping the list check for those inputs, old API prompts and
+  old workflows saved by scripts fail with `value_not_in_list` (loud, not wrong pictures). Never remove a key from
+  `_MODE_KEYS`. Check: the same graph with keys and with labels is bit-identical; an old workflow opens with the
+  labels; `mode` `same` or an unknown value is refused with the node's own message.
 - Follow the SnapRef node when it changes: new weight versions may add streams, modes or targets (`_Adapter`,
   `_lora_sets`); `_encode_reference` mirrors its `_encode_reference`. Not ported: `ref_guidance`, `use_batch`, the
   picture-picker node.

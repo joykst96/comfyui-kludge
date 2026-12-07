@@ -59,7 +59,8 @@ compiles.
 SnapRef node, but fast on int8 and works with Block Compile (2B int8: 7.0 s against 12.9–15.5 s). Weights in
 `models/loras`: `snapref_v2a.safetensors`, or `snapref_v2s_pre1.safetensors` for `mode` style. Put it after
 Block Compile.
-- `mode`: cs (character and art style), char (character only), style (art style only; describe the character).
+- `mode`: Character & Style, Character (character only), Style (art style only; describe the character).
+  Workflows saved with the older names cs / char / style still run and open with the new names.
 - `image_2` … `image_6`: more views of the character or more references, with `weight_n` and `mode_n`. With
   different characters, describe each one in the prompt or they blend into one design.
 - Works on the same model as [Anima Role Ref KV](https://huggingface.co/AnticPan/Anima-Role-Ref-KV) (in either

@@ -146,6 +146,13 @@ MiniMax H3 (2026-11-18):
   outfit change less (beach bikini with nothing of the reference outfit left: 9/16, v2.0 15/16, v3.1 13/16) and drew
   "from above, lying on bed" upside down 15/16 (Role Ref KV 0/16); it kept small marks better (a star under the eye
   4/4, Role Ref KV drew an X) and the watercolor style more strongly. 4.23 s against 6.18 / 6.85 s (none 3.68 s).
+- Mode names (2026-12-08): cs / char / style became Character & Style / Character / Style, the SnapRef node's own
+  labels since its simple node; "cs" meant nothing to people who had not read the weight format. Checks (2B bf16,
+  CK, 832², 20 steps, v2s file, no Block Compile): cs, char, style and a char + style mix with the old values on
+  the old code, the old values on the new code and the new labels on the new code, 4 of 4 bit-identical each.
+  Workflow 04 (saved with cs) opened with Character & Style; char / style / cs set in a loaded workflow showed and
+  queued as Character / Style / Character & Style. At the saved node width (210) the value fits and the widget name
+  `mode_3` is cut short.
 
 ## SnapRef Moss Region
 

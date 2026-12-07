@@ -549,6 +549,13 @@ def _adapter_files():
     return [n for n in names if "snapref" in n.lower() or "anima_ref_kv" in n] or names
 
 
+# mode labels shown in the node (the SnapRef node's own names) -> the keys in the weight file. Workflows saved
+# before the rename hold the keys (cs / char / style); they stay valid (VALIDATE_INPUTS, web/snapref_modes.js).
+MODES = {"Character & Style": "cs", "Character": "char", "Style": "style"}
+_MODE_KEYS = {**MODES, **{k: k for k in MODES.values()}, "same": "same"}
+_MODE_INPUTS = ("mode", "mode_2", "mode_3", "mode_4", "mode_5", "mode_6")
+
+
 class KludgeAnimaSnapRef:
     @classmethod
     def INPUT_TYPES(cls):
@@ -558,11 +565,11 @@ class KludgeAnimaSnapRef:
             "vae": ("VAE",),
             "image": ("IMAGE", {"tooltip": "The reference picture (first image of a batch)."}),
             "adapter": (_adapter_files(), {"tooltip": "SnapRef weights in models/loras."}),
-            "mode": (["cs", "char", "style"], {"tooltip": "cs: character and art style from the reference. "
-                                                          "char: character only; style from the model and the prompt. "
-                                                          "style: only the art style of the picture; write the "
-                                                          "character and the scene in the prompt (needs weights with "
-                                                          "a style branch, such as snapref_v2s_pre1)."}),
+            "mode": (list(MODES), {"tooltip": "Character & Style: character and art style from the reference. "
+                                              "Character: character only; style from the model and the prompt. "
+                                              "Style: only the art style of the picture; write the character and "
+                                              "the scene in the prompt (needs weights with a style branch, such as "
+                                              "snapref_v2s_pre1)."}),
             "strength": ("FLOAT", {"default": 0.0, "min": -3.0, "max": 3.0, "step": 0.1,
                                    "tooltip": "Attention to the reference, log scale. 0 = as trained, +1 = about 2.7x "
                                               "more, -1 = about 2.7x less (the outfit follows the prompt more)."}),
@@ -585,11 +592,11 @@ class KludgeAnimaSnapRef:
                                                     "Trained at 1.0 or less; smaller is a little faster."}),
             "ref_caption": ("STRING", {"multiline": True, "default": "",
                                        "tooltip": "Optional appearance tags of the reference. Empty works."}),
-            "mode_2": (["same", "cs", "char", "style"], {"tooltip": "Experimental: read image_2 in another mode than "
-                                                          "image, for example a character picture in char and a "
-                                                          "style picture in style. The weights were not trained "
-                                                          "for mixed modes. Ignored with multi_layout stitch."}),
-            "mode_3": (["same", "cs", "char", "style"], {"tooltip": "Experimental: the mode of image_3."}),
+            "mode_2": (["same", *MODES], {"tooltip": "Experimental: read image_2 in another mode than image, for "
+                                          "example a character picture in Character and a style picture in Style. "
+                                          "The weights were not trained for mixed modes. Ignored with "
+                                          "multi_layout stitch."}),
+            "mode_3": (["same", *MODES], {"tooltip": "Experimental: the mode of image_3."}),
             "ref_in_uncond": ("BOOLEAN", {"default": False, "tooltip": "The negative branch reads the reference fully "
                                           "(same as fidelity 0): weaker reference, closer to the prompt."}),
             # pictures 4-6: appended after the older inputs so that saved workflows keep their widget order
@@ -598,9 +605,18 @@ class KludgeAnimaSnapRef:
                for i in (4, 5, 6)},
             **{f"weight_{i}": ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
                                          "tooltip": f"How much image_{i} counts."}) for i in (4, 5, 6)},
-            **{f"mode_{i}": (["same", "cs", "char", "style"], {"tooltip": f"Experimental: the mode of image_{i}."})
+            **{f"mode_{i}": (["same", *MODES], {"tooltip": f"Experimental: the mode of image_{i}."})
                for i in (4, 5, 6)},
         }}
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, mode="Character & Style", mode_2="same", mode_3="same", mode_4="same", mode_5="same",
+                        mode_6="same"):
+        # replaces ComfyUI's list check for these inputs, so that the old values cs / char / style still pass
+        for name, value in zip(_MODE_INPUTS, (mode, mode_2, mode_3, mode_4, mode_5, mode_6)):
+            if value not in _MODE_KEYS or (name == "mode" and value == "same"):
+                return f"{name}: '{value}' is not one of {', '.join((['same'] if name != 'mode' else []) + list(MODES))}"
+        return True
 
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "apply"
@@ -613,6 +629,7 @@ class KludgeAnimaSnapRef:
               weight_1=1.0, weight_2=1.0, weight_3=1.0, multi_layout="separate", ref_megapixels=1.0, ref_caption="",
               ref_in_uncond=False, mode_2="same", mode_3="same", image_4=None, image_5=None, image_6=None,
               weight_4=1.0, weight_5=1.0, weight_6=1.0, mode_4="same", mode_5="same", mode_6="same"):
+        mode, mode_2, mode_3, mode_4, mode_5, mode_6 = (_MODE_KEYS[m] for m in (mode, mode_2, mode_3, mode_4, mode_5, mode_6))
         path = folder_paths.get_full_path_or_raise("loras", adapter)
         if path not in _adapters:
             _adapters[path] = _Adapter(path)
