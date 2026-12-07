@@ -87,7 +87,8 @@ Create Bounding Boxes ─ bboxes ─┘   └ elements → MOSS-Image Layout Pro
 
 **Bounding Box Editor** (`KludgeBoundingBoxEditor`) — Create Bounding Boxes with a box editor that also works on
 the classic canvas (core's shows "Node 2.0 only" there). Drag to draw, move and resize; the list below sets each
-box's type, description and text. Same outputs as the core node. Box 01 is drawn first (back); ▲ / ▼ change the
+box's type, description and text; the selected box's fields open to the whole text, wrapped, and double-clicking
+a box types in its description. Same outputs as the core node. Box 01 is drawn first (back); ▲ / ▼ change the
 number. The canvas has the shape of `width` / `height`; when those are linked, the editor reads a Resolution Selector,
 Int or primitive node right away and any other node after a run. Give the same width / height to the latent, Layout
 Prompt and SnapRef Moss Region, or the boxes come out stretched.

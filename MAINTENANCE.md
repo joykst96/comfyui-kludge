@@ -474,7 +474,11 @@ Written from the idea only; checks are against the core model (same output witho
 - Outputs use core's type names `IMAGE`, `BOUNDING_BOX`, `ARRAY`; a rename stops the links to MOSS-Image Layout
   Prompt / SnapRef Moss Region.
 - Front end `web/bbox_editor.js` (see Testing in general). Keys in the text fields stop at the field (`keydown`
-  `stopPropagation`), or Delete / Backspace would remove the node.
+  `stopPropagation`), or Delete / Backspace would remove the node. The fields are textareas: the description drops
+  line breaks (Enter does nothing, a pasted break becomes a space) so its value stays one line as before; the text to
+  render keeps them (MOSS-Image takes `
+` in an item's text as a line break). The selected row opens (wrapped, up to
+  8 lines); `dblclick` on the editor canvas is stopped there so the graph does not open its node search.
 - Resizing the canvas rescales and rounds the stored pixels (many changes can move an edge a pixel; Undo restores).
   Python does the same rescale for API prompts. Editor colors are its own; the preview keeps core's.
 - Linked `width` / `height`: `linkedValue` in the JS follows the link (`graph.getLink`, old `Reroute` nodes) and reads
@@ -490,6 +494,7 @@ Written from the idea only; checks are against the core model (same output witho
   - `compare_core.py`: the same boxes through this node and core (as `bboxes` JSON and as `editor_state`): `bboxes`
     and `elements` equal, previews pixel-identical.
   - Browser, classic canvas: draw, move, resize, type, Clear / Undo, row ✕, Delete in a field leaves the node,
+    double-click a box types in its description, Enter adds no line break there but does in a text box's text,
     `width` change with Undo; the value survives reload and `graphToPrompt()`.
   - `moss_run.py`: browser-drawn boxes → Layout Prompt and SnapRef Moss Region give an image bit-identical to the
     same graph with core Create Bounding Boxes.

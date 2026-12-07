@@ -12,6 +12,8 @@ const WIDGET_TYPE = "KLUDGE_BBOXES";
 const UNDO_LIMIT = 100;
 const HANDLE = 5; // half size of a resize handle, screen px
 const MIN_NEW = 4; // a drag shorter than this (screen px) does not make a box
+const LINE = 15; // line height of the list's text fields, px
+const MAX_LINES = 8; // an open field grows to this many lines, then scrolls
 // Editor colors per box number (the preview output keeps core's colors: the palette's first color or grey).
 const HUES = [205, 25, 120, 290, 55, 340, 170, 260, 0, 90];
 const boxColor = (i, a = 1) => `hsla(${HUES[i % HUES.length]}, 85%, 60%, ${a})`;
@@ -142,6 +144,15 @@ class BoxEditor {
     c.addEventListener("pointercancel", (e) => this.onUp(e));
     c.addEventListener("pointerleave", () => { if (!this.drag && this.hover) { this.hover = null; this.draw(); } });
     c.addEventListener("contextmenu", (e) => e.preventDefault());
+    c.addEventListener("dblclick", (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const h = this.hit(this.toCanvas(e));
+      if (!h) return;
+      this.selected = h.index;
+      this.draw();
+      this.focusDesc(h.index);
+    });
     this.resizeObserver = new ResizeObserver(() => this.draw());
     this.resizeObserver.observe(this.wrap);
   }
@@ -155,7 +166,7 @@ class BoxEditor {
     this.list.replaceChildren();
     this.rows = this.state.boxes.map((b, i) => {
       const row = el("div", {}, {
-        display: "flex", gap: "3px", alignItems: "center", padding: "1px 2px", borderRadius: "3px",
+        display: "flex", gap: "3px", alignItems: "flex-start", padding: "1px 2px", borderRadius: "3px",
         borderLeft: `4px solid ${boxColor(i)}`,
       });
       row.addEventListener("pointerdown", (e) => {
@@ -175,12 +186,34 @@ class BoxEditor {
         this.renderList();
         this.changed();
       });
-      const field = (key, placeholder, flex) => {
-        const inp = el("input", { type: "text", value: b.metadata[key] ?? "", placeholder, title: placeholder },
-          { ...this.btnStyle, cursor: "text", flex, minWidth: "0", padding: "1px 4px" });
+      // A textarea: one clipped line while the row is not selected, the whole text wrapped while it is.
+      // The description stays one line of text (Enter and pasted line breaks become spaces), as before; the text to
+      // render keeps its line breaks (MOSS-Image takes "\n" in an item's text as a line break).
+      const field = (key, placeholder, flex, multiline) => {
+        const inp = el("textarea", { value: b.metadata[key] ?? "", placeholder, title: placeholder, rows: 1, spellcheck: false },
+          { ...this.btnStyle, cursor: "text", flex, minWidth: "0", padding: "1px 4px", resize: "none",
+            overflow: "hidden", lineHeight: `${LINE}px`, height: `${LINE + 4}px`, fontFamily: "inherit",
+            boxSizing: "border-box", alignSelf: "flex-start" });
+        inp.kludgeKey = key;
         let before = null;
-        inp.addEventListener("focus", () => { before = this.snapshot(); });
-        inp.addEventListener("input", () => { b.metadata[key] = inp.value; this.draw(); });
+        inp.addEventListener("focus", () => {
+          before = this.snapshot();
+          if (this.selected !== i) { this.selected = i; this.draw(); } else this.fitRows();
+        });
+        inp.addEventListener("blur", () => this.fitRows());
+        if (!multiline) {
+          inp.addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+        }
+        inp.addEventListener("input", () => {
+          if (!multiline && /[\r\n]/.test(inp.value)) {
+            const at = inp.selectionStart;
+            inp.value = inp.value.replace(/\r\n|\r|\n/g, " ");
+            inp.setSelectionRange(at, at);
+          }
+          b.metadata[key] = inp.value;
+          this.fit(inp, true);
+          this.draw();
+        });
         inp.addEventListener("change", () => {
           if (before !== null && before !== this.snapshot()) this.commitUndo(before);
           before = this.snapshot();
@@ -190,9 +223,9 @@ class BoxEditor {
         inp.addEventListener("keydown", (e) => e.stopPropagation());
         return inp;
       };
-      const desc = field("desc", "description", "2 1 0");
+      const desc = field("desc", "description", "2 1 0", false);
       row.append(num, type, desc);
-      if (b.metadata.type === "text") row.append(field("text", "text to render", "1 1 0"));
+      if (b.metadata.type === "text") row.append(field("text", "text to render", "1 1 0", true));
       const del = el("button", { textContent: "✕", title: `Delete box ${tag(i)}`, type: "button" },
         { ...this.btnStyle, padding: "0 5px" });
       del.addEventListener("click", (e) => { e.stopPropagation(); this.removeBox(i); });
@@ -201,6 +234,41 @@ class BoxEditor {
       this.list.append(row);
       return row;
     });
+    this.fitRows();
+  }
+
+  // Open (wrapped, as tall as its text up to MAX_LINES) or closed (one clipped line) text field.
+  fit(inp, open) {
+    const closed = `${LINE + 4}px`; // line + padding + border (border-box)
+    inp.wrap = open ? "soft" : "off";
+    inp.style.whiteSpace = open ? "pre-wrap" : "pre";
+    if (!open) {
+      if (inp.style.height !== closed) inp.style.height = closed;
+      inp.style.overflowY = "hidden";
+      if (document.activeElement !== inp) { inp.scrollLeft = 0; inp.scrollTop = 0; }
+      return;
+    }
+    inp.style.height = closed; // measure from one line
+    const need = inp.scrollHeight + 2, cap = LINE * MAX_LINES + 4;
+    inp.style.height = `${Math.min(need, cap)}px`;
+    inp.style.overflowY = need > cap ? "auto" : "hidden";
+  }
+
+  // The selected box's row and a row being typed in are open, the others closed.
+  fitRows() {
+    (this.rows ?? []).forEach((r, i) => {
+      const open = i === this.selected || r.contains(document.activeElement);
+      r.querySelectorAll("textarea").forEach((t) => this.fit(t, open));
+    });
+  }
+
+  // Type in a box's description (double-click on the box, or right after drawing it).
+  focusDesc(i) {
+    const t = this.rows?.[i]?.querySelector("textarea");
+    if (!t) return;
+    t.focus();
+    t.setSelectionRange(t.value.length, t.value.length);
+    this.fit(t, true);
   }
 
   // ---- value -------------------------------------------------------------------------------------------------
@@ -472,7 +540,7 @@ class BoxEditor {
       this.commitUndo(d.before);
       if (d.kind === "new") {
         this.renderList();
-        this.rows?.[d.index]?.querySelector("input")?.focus(); // type the description right away
+        this.focusDesc(d.index); // type the description right away
       }
       this.changed();
     } else {
@@ -485,6 +553,7 @@ class BoxEditor {
     (this.rows ?? []).forEach((r, i) => {
       r.style.background = i === this.selected ? "rgba(255,255,255,0.10)" : "";
     });
+    this.fitRows();
   }
 
   draw() {

@@ -351,6 +351,16 @@ MiniMax H3 (2026-11-18):
   mismatch. With all four nodes on the Resolution Selector (2:3, 1.5 MP → 1024x1536), the sidebar workflow 09
   gave both girls standing inside their boxes, no Region warning (`output/moss/layout_snapref_00005_.png`).
 
+- 2026-12-07, wrapped fields. Asked for after the MOSS layout test (`model_docs/moss-image.md`: whole character
+  descriptions and actions go in the box captions), which made descriptions of 200+ characters that a one-line
+  input could not show. Two ideas from the user: wrap the list's fields, or edit inside the box on the canvas
+  (double-click). Took the first: a box is 150-200 px wide on the node and overlapping boxes make a double-click
+  ambiguous; double-click now only jumps to the list field. Checks (browser, workflow 09, classic canvas): a
+  214-character description typed after double-clicking box 02 wraps to 5 lines, Enter added nothing, selecting
+  box 01 closed it to one line; geometry in `graphToPrompt()` unchanged; a text box's text kept `HELLO
+WORLD`;
+  Backspace / Delete in a field left the node; a new box's field takes the typing at once; Undo steps back the edits.
+
 ## README pictures
 
 `docs/*.webp`, made 2026-12-06 by `output/readme_figs_20261206/gen.py` (API, CK) and `compose.py`. `docs/` is in
