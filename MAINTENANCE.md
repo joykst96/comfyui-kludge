@@ -227,9 +227,15 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
     - Role Ref KV renaming its wrapper key (`_RUN_INSIDE`): the same as above when it comes earlier in the chain.
 - The target LoRA patches share one `loaded_keys` set so 2.9B LoRA Remap sees one LoRA reaching block 39 and
   leaves it alone.
-- Mixed modes (`mode_2` …) are this pack's own addition: each reference is encoded with its own mode's
-  reference-pass LoRA and the keys/values are concatenated. `same` must not change the computation. If SnapRef ships
-  a trained combination, follow that.
+- Mixed modes (`mode_2` …): each reference is encoded with its own mode's reference-pass LoRA and the keys/values
+  are concatenated. `same` must not change the computation. Since 2026-12-08 they follow the SnapRef node's Mix
+  (`mix.py`, `mix_rules.py`): when style is mixed with another mode, style pictures are read only from
+  `_STYLE_FROM` (= its `STYLE_FROM`, 10/28) of the depth on. Style references are sorted last so a block before
+  that reads a prefix of the keys (a view, no copy); `_make_wrapper` refuses another order. One mode alone reads in
+  every block (the single-mode node). If Mix changes its rule (`STYLE_FROM`, `first_block`, which pictures it
+  covers) or SnapRef ships a trained combination, follow that. Check: char + style against `SnapRefSimple` mode Mix
+  (`mix_roles` "char,style"), bf16 weights, pytorch attention, `--fp32-unet`: 44–50 dB (the old all-blocks read:
+  7–12 dB); single modes bit-identical to before; the log line `encoded … style read from block 10` (14 on 2.9B).
 - Picture inputs are appended after the older optional inputs so saved workflows keep their widget order: keep
   appending.
 - Mode names: the widgets show the SnapRef node's labels (`MODES`: Character & Style / Character / Style); `apply`

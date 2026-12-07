@@ -99,7 +99,7 @@
         "tooltip": "레퍼런스 캐릭터의 외모 태그(선택). 비워 둬도 됩니다."
       },
       "mode_2": {
-        "tooltip": "실험 기능: image_2에 image와 다른 모드를 씁니다. 예를 들어 캐릭터 이미지는 Character, 화풍 이미지는 Style. 가중치는 모드를 섞어 학습하지 않았습니다. multi_layout이 stitch면 적용되지 않습니다."
+        "tooltip": "실험 기능: image_2에 image와 다른 모드를 씁니다. 예를 들어 캐릭터 이미지는 Character, 화풍 이미지는 Style. 가중치는 모드를 섞어 학습하지 않았습니다. 다른 모드와 섞으면 Style 이미지는 원본 SnapRef 노드의 Mix처럼 28블록 중 10번째 블록부터 읽습니다. multi_layout이 stitch면 적용되지 않습니다."
       },
       "mode_3": {
         "tooltip": "실험 기능: image_3의 모드."

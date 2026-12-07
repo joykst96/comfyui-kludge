@@ -153,6 +153,18 @@ MiniMax H3 (2026-11-18):
   Workflow 04 (saved with cs) opened with Character & Style; char / style / cs set in a loaded workflow showed and
   queued as Character / Style / Character & Style. At the saved node width (210) the value fits and the widget name
   `mode_3` is cut short.
+- Mixed modes follow the SnapRef node's Mix (2026-12-08). Mix (SnapRef a8c3eba, 2026-12-02) reads a style picture
+  only from block 10 of 28 on; its authors measured more style (CSD) with the character as close, on one pair. Here:
+  - Same computation (bf16 weights, pytorch attention, `--fp32-unet`, 30 steps, 832², 2 GPT characters + the
+    comic picture, 3 seeds): against Mix 43.8–49.7 dB, the old all-blocks read 6.7–11.7 dB. cs / char / style alone
+    bit-identical to the previous code.
+  - Default setup (2B int8 + Spectrum + Block Compile, 1024², 2 GPT characters × 4 GPT style pictures (comic,
+    watercolor, oil, ink, each of another person) × 2 scenes × 2 seeds, 32 per version): every character kept and no
+    style picture's person leaked in either version; style about the same by eye (oil weak in both); ink weaker
+    with the new rule on one character's bench scene (old black-and-white ink, new a green background, both seeds);
+    that character framed closer. The extra style did not show here. Adopted to give the same pictures as the
+    SnapRef node (user's choice). 4.75 → 4.64 s per image with the same references; 2.9B (block 14) 7.18 s.
+  - Files: `output/snapref/stylefrom_20261208/` (`eq.py`, `qual.py`, sheets).
 
 ## SnapRef Moss Region
 

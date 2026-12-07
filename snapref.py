@@ -12,8 +12,11 @@ loading and FP8 restore (_Adapter), the 2.9B block table, the RoPE positions and
 reference stream (_rope, _encode_reference), the reference image sizing and stitching (_encode_image,
 _stitch), the cache key (_ref_digest; here _digest, and _model_token), parking the cache on the CPU between runs and joining several
 references block by block (_RefSet, _concat_kv), the wrapper's structure (_make_wrapper,
-_outer_sample_wrapper), the weight file list (_adapter_files), the node inputs, the branch LoRA format (v2s) and the meaning of mode /
-strength / weights / fidelity.
+_outer_sample_wrapper), the weight file list (_adapter_files), the node inputs, the branch LoRA format (v2s), the meaning of mode /
+strength / weights / fidelity, the mode labels (simple.py MODES), and from its Mix (mix_rules.py) the
+depth from which a style picture mixed with other modes is read (STYLE_FROM, first_block; here
+_STYLE_FROM, _style_start). Here style references are put last and early blocks read a prefix of the
+keys; Mix leaves them out of the attention call.
 Changed here: how the model is patched and how the target forward runs.
 
   1. The target LoRA is merged into the weights as an ordinary ComfyUI LoRA patch. SnapRef adds it with
@@ -439,10 +442,27 @@ def _apply_model_wrapper(executor, *args, **kwargs):
     return executor(*args, **kwargs)
 
 
+# Mixed modes: a style picture is read only from this fraction of the model's depth on (block 10 of 28, 14 of 40),
+# as the SnapRef node's Mix does (mix_rules.STYLE_FROM, measured there on snapref_v2s_pre1: the style arrives through
+# the later blocks, the character holds as well). One mode alone reads in every block, as trained.
+_STYLE_FROM = 10 / 28
+
+
+def _style_start(modes, blocks):
+    """First block that reads the style pictures: 0 unless style is mixed with another mode."""
+    if "style" not in modes or all(m == "style" for m in modes):
+        return 0
+    return min(max(math.floor(_STYLE_FROM * blocks + 0.5), 0), blocks - 1)
+
+
 def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond, uncond_bias):
     """modes: the mode each reference is encoded in; ref_loras: {mode: reference-pass LoRA}.
     biases: logit bias per reference (strength + log weight). in_uncond: every row reads the reference.
-    uncond_bias: None, or the extra bias with which the negative rows read it (fidelity < 1)."""
+    uncond_bias: None, or the extra bias with which the negative rows read it (fidelity < 1).
+    Style references come after the others when modes are mixed (apply), so a block before the style start reads a
+    prefix of the keys."""
+    if any(a == "style" and b != "style" for a, b in zip(modes, modes[1:])):
+        raise RuntimeError("SnapRef (kludge): style references must come last when modes are mixed")
     digest = _digest(ref_latents, ref_cond, "|".join(modes))
 
     def wrapper(executor, x, timesteps, context, fps=None, padding_mask=None, **kwargs):
@@ -471,7 +491,9 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
             sizes = [r[0][0].shape[1] for r in records]
             refs = _cache[key] = _RefSet(_concat_kv(records), sizes)
             del records
-            logger.info("KludgeAnimaSnapRef: encoded %d reference(s), %d tokens", len(sizes), sum(sizes))
+            start = _style_start(modes, len(dm.blocks))
+            logger.info("KludgeAnimaSnapRef: encoded %d reference(s), %d tokens%s", len(sizes), sum(sizes),
+                        f", style read from block {start}" if start else "")
         elif next(reversed(_cache)) != key:
             _cache[key] = _cache.pop(key)   # most recently used last
         kv, sizes = refs.load(x.device), refs.sizes
@@ -502,8 +524,14 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
         # first row of each kind, for a node that runs attention on groups of rows (see _compute_attention)
         rowsel = (rows * positive.index(True) if True in positive else 0,
                   rows * positive.index(False) if False in positive else 0)
-        for attn, (k_r, v_r) in zip(attns, kv):
-            attn._ksr_k, attn._ksr_v, attn._ksr_bias = k_r, v_r, bias
+        start = _style_start(modes, len(attns))
+        lead = sum(n for n, m in zip(sizes, modes) if m != "style")   # tokens of the references read everywhere
+        for i, (attn, (k_r, v_r)) in enumerate(zip(attns, kv)):
+            if i < start:   # before the style start: the leading (non-style) references only
+                attn._ksr_k, attn._ksr_v = k_r[:, :lead], v_r[:, :lead]
+                attn._ksr_bias = None if bias is None else bias[..., :lead]
+            else:
+                attn._ksr_k, attn._ksr_v, attn._ksr_bias = k_r, v_r, bias
             attn._ksr_split, attn._ksr_ref_last, attn._ksr_state = split, ref_last, "read"
             attn._ksr_rows, attn._ksr_rowsel = x.shape[0], rowsel
         try:
@@ -594,8 +622,9 @@ class KludgeAnimaSnapRef:
                                        "tooltip": "Optional appearance tags of the reference. Empty works."}),
             "mode_2": (["same", *MODES], {"tooltip": "Experimental: read image_2 in another mode than image, for "
                                           "example a character picture in Character and a style picture in Style. "
-                                          "The weights were not trained for mixed modes. Ignored with "
-                                          "multi_layout stitch."}),
+                                          "The weights were not trained for mixed modes. Mixed with another "
+                                          "mode, Style pictures are read from block 10 of 28 on, as in the "
+                                          "SnapRef node's Mix. Ignored with multi_layout stitch."}),
             "mode_3": (["same", *MODES], {"tooltip": "Experimental: the mode of image_3."}),
             "ref_in_uncond": ("BOOLEAN", {"default": False, "tooltip": "The negative branch reads the reference fully "
                                           "(same as fidelity 0): weaker reference, closer to the prompt."}),
@@ -643,6 +672,8 @@ class KludgeAnimaSnapRef:
             raise ValueError("SnapRef (kludge): every reference has weight 0")
         if len(refs) > 1 and multi_layout == "stitch":
             refs = [(_stitch([px for px, _, _ in refs]), 1.0, mode)]
+        # style references last (keys are order-free), so the blocks that skip them read a prefix (_make_wrapper)
+        refs = sorted(refs, key=lambda r: r[2] == "style")
         modes = [m for _, _, m in refs]
         # style needs a style branch: say so before any encoding. One reference-pass LoRA per mode in use
         patches, ref_loras = {}, {}

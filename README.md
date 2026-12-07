@@ -62,7 +62,8 @@ Block Compile.
 - `mode`: Character & Style, Character (character only), Style (art style only; describe the character).
   Workflows saved with the older names cs / char / style still run and open with the new names.
 - `image_2` … `image_6`: more views of the character or more references, with `weight_n` and `mode_n`. With
-  different characters, describe each one in the prompt or they blend into one design.
+  different characters, describe each one in the prompt or they blend into one design. A Character picture with
+  a Style picture (`mode_2` Style) works like the SnapRef node's Mix.
 - Works on the same model as [Anima Role Ref KV](https://huggingface.co/AnticPan/Anima-Role-Ref-KV) (in either
   order): SnapRef for the character, Role Ref KV with only a `pose_image` for the pose.
 - `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit.
