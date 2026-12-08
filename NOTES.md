@@ -543,3 +543,7 @@ comfy-cli through uvx, `node validate` and `node pack`:
   for dot-form `.bind(`/`.connect(`/`.send(` outside docs found nothing, none in the unpacked `node.zip` either;
   validate passed; ruff E701/E702/E703 clean; `tools/check_locales.py`: ko 14 nodes ok. 0.1.10 was still Pending
   (15 h, no status reason) at the time.
+- 2026-12-08, 0.1.12 (Anima SnapRef Region: black pictures at sizes with an odd latent, e.g. 1448×1088, fixed):
+  31 files, the same list as 0.1.11. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(`
+  outside docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean; no
+  tooltip or locale change since 0.1.11. 0.1.10 and 0.1.11 were still Pending at the time.
