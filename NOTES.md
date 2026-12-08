@@ -588,3 +588,4 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `.send(` outside docs or in the unpacked `node.zip`; validate passed; ruff E701/E702/E703 clean;
   `tools/check_locales.py`: ko 14 nodes ok (after the remap description change). At the time 0.1.12 was Active
   ("Passed automated checks") and 0.1.11 still Pending.
+  0.2.0 went Active with "Passed automated checks" within about 1.5 h (read 12:27 UTC); 0.1.11 still Pending then.
