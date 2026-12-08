@@ -582,3 +582,9 @@ comfy-cli through uvx, `node validate` and `node pack`:
   tooltip or locale change since 0.1.11. 0.1.10 and 0.1.11 were still Pending at the time.
 - 0.1.10 went Active about 17 h after its upload (read 2026-12-08 09:21 UTC) with the reason "policy-v0.10:
   reviewed-safe" by a Comfy staff reviewer, not "Passed automated checks": a human review, no automatic pass.
+- 2026-12-08, 0.2.0 (2.9B LoRA Remap also maps 2B Anima LLLite onto 2.9B blocks, so 2.9B + LLLite pictures change;
+  Pose Editor, 3D Pose Editor and Bounding Box Editor work in Nodes 2.0). Minor version because an existing node's
+  output changes. 31 files, the same list as 0.1.12. Before the version commit: no dot-form `.bind(`/`.connect(`/
+  `.send(` outside docs or in the unpacked `node.zip`; validate passed; ruff E701/E702/E703 clean;
+  `tools/check_locales.py`: ko 14 nodes ok (after the remap description change). At the time 0.1.12 was Active
+  ("Passed automated checks") and 0.1.11 still Pending.
