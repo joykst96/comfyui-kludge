@@ -37,7 +37,9 @@ Every node is optional; keep the order.
 nothing written to disk. `convrot` (default) or `rowwise`. Same result as a pre-quantized `int8_tensorwise` file.
 
 **Anima 2.9B LoRA Remap** (`KludgeAnima29BLoraRemap`) — makes 2B Anima LoRAs work on Anima 2.9B. Put it after
-the LoRA loaders; LoRAs already made for 2.9B are left alone.
+the LoRA loaders; LoRAs already made for 2.9B are left alone. It also makes 2B Anima LLLite (core Apply Anima
+LLLite) work on 2.9B, wherever Apply Anima LLLite sits in the chain; without it the LLLite lands on the wrong blocks
+and the control is mostly ignored.
 
 **Spectrum** (`KludgeAnimaSpectrum`) — on most steps the transformer blocks are skipped and their output is
 predicted from earlier steps. Keeps the normal KSampler; at 30 steps, 17 full calls and 13 predicted. Also

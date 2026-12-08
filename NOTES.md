@@ -3,6 +3,23 @@
 Measurements, test records, past bugs and approaches that were tried and dropped, per node. What to check after an
 update is in [MAINTENANCE.md](MAINTENANCE.md).
 
+## 2.9B LoRA Remap
+
+LLLite on 2.9B (2026-12-08, ComfyUI 0.45.0, 3D pose outline LLLite `anima_3dpose_outline_7000`, strength 1, int8
+convrot + Spectrum, er_sde 30 steps CFG 4.5):
+
+- Without the remap, core LLLite finds its modules by the 2.9B block index: 2B module i lands on 2.9B block i and
+  blocks 28–39 get none. Two 2.9B models, 4 poses (1 and 2 people) × 2 seeds: the pose was ignored in 16/16.
+  With the remap: 16/16 follow the pose, the same poses as 2B. No speed difference (2.9B 11–12 s per image).
+- The remap (first tried as a separate node after Apply Anima LLLite, then folded into this node as a
+  DIFFUSION_MODEL wrapper) is bit-identical to the same LLLite file with its module keys renamed to 2.9B block
+  numbers, and the folded version is bit-identical to the separate node with Apply Anima LLLite before this node,
+  after it, with this node twice, and on a 2-person pose.
+- Paths without LLLite, before vs after the change, bit-identical: 2.9B with no LoRA, a 2B LoRA, a `*_29b` LoRA, the
+  2B Turbo LoRA (8 steps), a 2B LoRA + Block Compile, SnapRef on 2.9B; 2B with a LoRA and with LLLite.
+- With Block Compile on 2.9B, LLLite + this node runs and follows the pose (29.7–30.7 dB against eager, the usual
+  compile difference), no recompile messages.
+
 ## Spectrum
 
 Anima (tested 2026-11-01 against ComfyUI-Spectrum-KSampler 2.13.0):

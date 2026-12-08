@@ -8,7 +8,7 @@
     }
   },
   "KludgeAnima29BLoraRemap": {
-    "description": "2B(28블록)용 Anima LoRA의 패치를 Anima 2.9B 모델의 해당 블록으로 옮겨 적용합니다. LoRA 로더 뒤에 연결합니다. 2.9B용으로 만든 LoRA는 그대로 둡니다."
+    "description": "2B(28블록)용 Anima LoRA의 패치를 Anima 2.9B 모델의 해당 블록으로 옮겨 적용합니다. LoRA 로더 뒤에 연결합니다. 2.9B용으로 만든 LoRA는 그대로 둡니다. 2B용 Anima LLLite(Apply Anima LLLite)도 2.9B의 맞는 블록에 붙게 합니다. LLLite 적용 노드는 이 노드 앞이든 뒤든 됩니다."
   },
   "KludgeAnimaSpectrum": {
     "description": "Spectrum: 대부분의 스텝에서 트랜스포머 블록 계산을 건너뛰고 그 출력을 예측합니다. 스텝 수를 샘플러에서 가져오므로 샘플러, 스케줄러, denoise 값에 상관없이 쓸 수 있습니다. Anima, MOSS-Image, MiniMax H3 모델용입니다.",

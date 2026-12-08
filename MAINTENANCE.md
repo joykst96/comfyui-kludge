@@ -11,6 +11,7 @@ Recheck a node after updating anything in its row.
 |---|---|---|
 | Block Compile, 2.9B LoRA Remap, INT8 Quantize | ComfyUI 0.43.0, comfy-kitchen 0.2.40, torch 2.14.1+cu130 | 2026-10-29 |
 | Spectrum, SPEED (Anima) | same | 2026-11-01 |
+| 2.9B LoRA Remap with LLLite | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 | 2026-12-08 |
 | Spectrum on MOSS-Image, MiniMax H3 | ComfyUI 0.45.0, comfy-kitchen 0.2.41 | 2026-11-18 |
 | Guider Track Model | ComfyUI 0.45.0, comfy-aimdo 0.6.0 | 2026-11-18 |
 | SnapRef | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; SnapRef node 87bdacd (v2a), 39e6b32 (v2s PRE1), reference cache as in 68f635b | 2026-11-20 … 12-01 |
@@ -63,6 +64,17 @@ Recheck a node after updating anything in its row.
   pattern.
 - Check: on 2.9B, a 2B LoRA + this node is bit-identical to the same LoRA converted to `*_29b`, and a `*_29b` LoRA +
   this node is unchanged.
+- LLLite: relies on core `comfy/ldm/anima/lllite.py` (`AnimaLLLiteAttentionPatch` called as
+  `patch(q, k, v, pe=, attn_mask=, extra_options=)` returning a q/k/v/pe/attn_mask dict, `AnimaLLLiteMLPPatch` called
+  as `patch({"x", "transformer_options"})`, modules looked up by `transformer_options["block_index"]`, `.patch.
+  model_patch.model.block_count`), patches kept in `transformer_options["patches"]` lists, and the predict2 block
+  loop setting `block_index`. The wrapper is a DIFFUSION_MODEL wrapper, so it works in either node order.
+- Breaks silently: a renamed patch class or module is no longer recognised and the LLLite is ignored on 2.9B again
+  (no error). If core starts mapping 2.9B blocks itself, this would move them twice; retire the LLLite part then.
+- Keep the wrapper objects cached on the core patch (`_kludge_29b_remap`): new objects every step would be new
+  guards for compiled blocks.
+- Check (LLLite): on 2.9B, a 2B LLLite + this node (before and after Apply Anima LLLite) is bit-identical to the same
+  LLLite with its module keys renamed to 2.9B block numbers; on 2B the node changes nothing.
 
 ## INT8 Quantize
 
