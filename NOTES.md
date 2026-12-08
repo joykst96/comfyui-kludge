@@ -528,3 +528,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
 - 2026-12-08, 0.1.0–0.1.8 deleted on the Registry (every version needs ComfyUI 0.45 and newer versions read older
   workflows, so the latest covers them). 0.1.9 kept as the fallback while 0.1.10 was Pending. The version list now
   shows 0.1.9 and 0.1.10; a deleted version's own record stays readable with status `NodeVersionStatusDeleted`.
+- 2026-12-08, 0.1.11 (Anima SnapRef Region; Pose Editor and 3D Pose Editor follow linked width / height,
+  shared `web/linked_size.js`): 31 files (0.1.10's plus `web/linked_size.js`). Before the version commit: `git grep`
+  for dot-form `.bind(`/`.connect(`/`.send(` outside docs found nothing, none in the unpacked `node.zip` either;
+  validate passed; ruff E701/E702/E703 clean; `tools/check_locales.py`: ko 14 nodes ok. 0.1.10 was still Pending
+  (15 h, no status reason) at the time.
