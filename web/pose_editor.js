@@ -5,6 +5,7 @@
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { linkedValue, sizeSource, targetSize } from "./linked_size.js";
 
 const NODE = "KludgePoseEditor";
 const WIDGET_TYPE = "KLUDGE_POSE";
@@ -235,11 +236,14 @@ class PoseEditor {
     return [find("width"), find("height")];
   }
 
-  // Refit the pose when the width / height widgets no longer match it.
+  // The picture size (linked_size.js targetSize): widgets, the linked node's value, the last run's size.
+  targetSize() {
+    return targetSize(this.node, this.state, this.runDims);
+  }
+
+  // Refit the pose when the picture size (widgets or linked inputs) no longer matches it.
   syncSize(recordUndo = true) {
-    const [ww, hw] = this.sizeWidgets();
-    const W = Number(ww?.value) || this.state.width;
-    const H = Number(hw?.value) || this.state.height;
+    const { W, H } = this.targetSize();
     if (W === this.state.width && H === this.state.height) return false;
     if (recordUndo) this.pushUndo();
     const { width: W0, height: H0 } = this.state;
@@ -302,8 +306,8 @@ class PoseEditor {
     Object.assign(this.state, s);
     // put the widgets back too, so syncSize does not refit the restored pose
     const [ww, hw] = this.sizeWidgets();
-    if (ww) ww.value = s.width;
-    if (hw) hw.value = s.height;
+    if (ww && !linkedValue(this.node, "width")) ww.value = s.width;
+    if (hw && !linkedValue(this.node, "height")) hw.value = s.height;
     if (this.selected >= this.state.people.length) this.selected = this.state.people.length - 1;
     this.multi = [];
     this.changed();
@@ -421,8 +425,9 @@ class PoseEditor {
       const o = w?.options ?? {};
       return Math.min(o.max ?? 4096, Math.max(o.min ?? 64, Math.round(v / 8) * 8));
     };
-    if (ww) ww.value = r8(img.naturalWidth, ww);
-    if (hw) hw.value = r8(img.naturalHeight, hw);
+    // a linked input keeps its source's size: set it there
+    if (ww && !linkedValue(this.node, "width")) ww.value = r8(img.naturalWidth, ww);
+    if (hw && !linkedValue(this.node, "height")) hw.value = r8(img.naturalHeight, hw);
     if (this.syncSize()) this.changed();
   }
 
@@ -619,12 +624,12 @@ class PoseEditor {
     const ctx = c.getContext("2d");
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, cssW, cssH);
-    const [ww, hw] = this.sizeWidgets();
-    const W = Number(ww?.value) || this.state.width, H = Number(hw?.value) || this.state.height;
-    if (W !== this.state.width || H !== this.state.height) {
-      // widgets changed outside the editor: refit now (undoable)
+    const target = this.targetSize();
+    if ((target.W !== this.state.width || target.H !== this.state.height) && !this.drag) {
+      // size changed outside the editor (widgets or a linked node): refit now (undoable)
       this.syncSize();
     }
+    const { width: W, height: H } = this.state;
     const scale = Math.min(cssW / W, cssH / H);
     const offX = (cssW - W * scale) / 2, offY = (cssH - H * scale) / 2;
     this.view = { scale, offX, offY };
@@ -722,8 +727,17 @@ class PoseEditor {
     } else if (!this.info.textContent.startsWith("Background") || !hasBg) {
       const hv = this.hover ? `${JOINT_NAMES[this.hover[1]]} (person ${this.hover[0] + 1}) · ` : "";
       const picked = this.multi.length ? `${this.multi.length} joints picked: drag one to move them · ` : "";
-      this.info.textContent = `${hv}${picked}${W}×${H}, ${this.state.people.length} people · drag a joint · drag a bone `
+      this.info.textContent = `${hv}${picked}${W}×${H}${sizeSource(target)}, ${this.state.people.length} people · drag a joint · drag a bone `
         + "(or Shift+drag) moves a person · drag empty space to pick joints (Shift adds) · double-click hides a joint";
+    }
+  }
+
+  // Called on every canvas frame: follow a linked size that changed upstream (a Resolution Selector's ratio).
+  poll() {
+    if (this.drag || !this.canvas.clientWidth) return;
+    const { W, H } = this.targetSize();
+    if (W !== this.state.width || H !== this.state.height) {
+      if (this.syncSize()) requestAnimationFrame(() => this.changed());
     }
   }
 }
@@ -767,6 +781,22 @@ app.registerExtension({
         return r;
       };
     }
+    const onExecuted = node.onExecuted;
+    node.onExecuted = function (message) {
+      const r = onExecuted?.apply(this, arguments);
+      const d = message?.dims; // the size the run got; used for linked inputs the editor cannot read
+      if (Array.isArray(d) && d.length >= 2) {
+        editor.runDims = [Number(d[0]), Number(d[1])];
+        if (editor.syncSize()) editor.changed(); else editor.draw();
+      }
+      return r;
+    };
+    const onDrawForeground = node.onDrawForeground;
+    node.onDrawForeground = function () {
+      const r = onDrawForeground?.apply(this, arguments);
+      editor.poll();
+      return r;
+    };
     const [w, h] = node.size;
     node.setSize?.([Math.max(w, 380), Math.max(h, 600)]);
     requestAnimationFrame(() => editor.draw());

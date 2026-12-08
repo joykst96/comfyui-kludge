@@ -114,7 +114,8 @@ Pose Editor → OpenPose to 3D Body → (3D Pose Editor) → LLLite
 Drag a bone (or Shift+drag) to move a person, double-click a joint to leave it out. Drag a box over empty space
 to pick several joints (Shift adds more, even from other people), then drag any picked one to move them together. Body presets Female, Male and
 Child; pick the same `body_type` in OpenPose to 3D Body. Keep people apart: + Person finds free space and turns
-the status line red when there is none.
+the status line red when there is none. `width` / `height` can come from another node (Resolution Selector, an
+Int): the editor takes that size at once and refits the pose.
 
 **OpenPose to 3D Body** (`KludgeOpenPoseTo3DBody`) — turns an OpenPose picture into a render of a posed 3D body in
 the look the LLLite was trained on. Depth is guessed from how much shorter each bone is drawn
@@ -124,7 +125,8 @@ what the guess got wrong. CPU, 1–2 s per picture.
 **3D Pose Editor** (`KludgePose3DEditor`) — pose the 3D body directly: click a joint and turn it with the rings,
 orbit, pan and zoom the camera. Outputs `image`, `mask` and an `openpose` picture. With `pose3d_in` connected it
 follows the input until you edit; Load input runs just the nodes feeding `pose3d_in` and shows their pose at once,
-no output needs to be connected. The LLLite follows depth only partly.
+no output needs to be connected. `width` / `height` can come from another node, as in Pose Editor (while it
+follows `pose3d_in`, the input's own size is used). The LLLite follows depth only partly.
 
 ## Other
 

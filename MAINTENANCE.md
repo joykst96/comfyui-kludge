@@ -409,6 +409,9 @@ Written from the idea only; checks are against the core model (same output witho
   because `pose3d.decode_openpose` attaches each joint to the nearest parent joint. It never moves existing people;
   saved poses are not re-placed.
 - Background pictures go to `input/kludge_pose/` through the normal upload route and are shown only in the editor.
+- Linked `width` / `height`: as in Bounding Box Editor (`web/linked_size.js`, same silent breaks); the pose is refit
+  in the editor (`syncSize`, undoable) and Python refits it the same way (`fit_point`), so they agree even before the
+  editor sees a new size. The run returns `ui.dims`. Fit size sets only widgets that are not linked.
 - Box pick (`multi`, `[[person, joint], ...]`): kept only in the editor, not in the value; cleared by setValue,
   Undo / Redo, Reset and − Person, since their indices may no longer exist. A group drag clamps the shared offset so
   every picked joint stays inside the picture (a single joint drag clamps that joint); it pushes one Undo step.
@@ -422,6 +425,8 @@ Written from the idea only; checks are against the core model (same output witho
   - + Person: the editor's `placePerson` run in Node (`node:vm`) on several canvas sizes: 0 failures; existing people never move.
   - Browser: new node's value equals the Python default; joint drag, bone drag, + Person, double-click, `width`
     change with Undo, background upload; the pose survives reload and `serialize()` → `loadGraphData()`.
+  - Linked size: Resolution Selector linked, ratio changed → the editor's size and the run's picture follow; a
+    `GetImageSize` link takes the run's size after the run; unlinking goes back to the widgets.
   - Pose Editor → OpenPose to 3D Body → Preview Image shows the moved joints. API prompt with an empty `pose` gives
     the default pose. With AlekPet's pack, both editors work; no console errors from this pack.
 
@@ -513,6 +518,10 @@ Written from the idea only; checks are against the core model (same output witho
   starts to reformat them, JSON.parse fails and the button says so), partial prompts staying valid, and the
   editor's prompt id being its node id or ending in `:<id>` (inside a subgraph; not tested). It goes through the
   normal queue, so it waits behind a running job and shows up in the queue list.
+- Linked `width` / `height`: as in Bounding Box Editor (`web/linked_size.js`), polled from `onDrawForeground`
+  (`poll` relays out when the size differs from `laidOut`). While following an input it has received
+  (`appliedInput`), the frame keeps the input's size, as Python renders it; a link is not followed then. The run
+  returns `ui.dims` (the size it rendered).
 - Mirror assumes an X-symmetric rig with `l_`/`r_` pairs (exact on MHR).
 - Untested: many nodes at once (one WebGL context each; browsers allow about 16).
 - Check:
@@ -524,6 +533,8 @@ Written from the idea only; checks are against the core model (same output witho
     orange line and the next run renders the edit; Load input (was Follow input) → next run equals the first bit for bit; states
     survive `serialize()` → `loadGraphData()`; an old workflow without `pose3d_in` renders its own pose. No console
     errors.
+  - Linked size: as in Pose Editor; and following an input with Resolution Selector linked, the frame and the run
+    take the input's size.
 
 ## Bounding Box Editor
 
@@ -544,7 +555,7 @@ Written from the idea only; checks are against the core model (same output witho
   minus the list's scroll), so the list and the canvas keep their size; the root must stay the positioned parent; `dblclick` on the editor canvas is stopped there so the graph does not open its node search.
 - Resizing the canvas rescales and rounds the stored pixels (many changes can move an edge a pixel; Undo restores).
   Python does the same rescale for API prompts. Editor colors are its own; the preview keeps core's.
-- Linked `width` / `height`: `linkedValue` in the JS follows the link (`graph.getLink`, old `Reroute` nodes) and reads
+- Linked `width` / `height` (`web/linked_size.js`, shared with Pose Editor and 3D Pose Editor): `linkedValue` follows the link (`graph.getLink`, old `Reroute` nodes) and reads
   `PrimitiveNode`'s first widget, a one-output node's `value` widget, or Resolution Selector, whose size it computes
   with a copy of `ResolutionSelector.execute` in `comfy_extras/nodes_resolution.py` (Python's half-to-even round,
   the ratio parsed from the start of the option text). Breaks silently if core changes that formula or the option

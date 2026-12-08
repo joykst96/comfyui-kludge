@@ -160,4 +160,5 @@ class KludgePoseEditor:
     def run(self, width, height, pose):
         people = parse_pose(pose, width, height)
         img = draw_pose(people, width, height)
-        return (torch.from_numpy(img).float().div(255.0).unsqueeze(0),)
+        # dims: the size this run got, for the editor when width / height come from a node it cannot read
+        return {"ui": {"dims": [width, height]}, "result": (torch.from_numpy(img).float().div(255.0).unsqueeze(0),)}

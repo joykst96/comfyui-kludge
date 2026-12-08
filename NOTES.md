@@ -216,6 +216,16 @@ MiniMax H3 (2026-11-18):
   own tags merged the two people; with the shared prompt repeated in each box text they separated 3 of 3, as did one
   natural-language prompt describing the left and the right girl (9 of 9) at no cost. Not added.
 
+## Linked width / height in the pose editors
+
+- 2026-12-08: Pose Editor and 3D Pose Editor follow linked `width` / `height` like Bounding Box Editor; the reading
+  code moved from `web/bbox_editor.js` to `web/linked_size.js` (unchanged). Browser check on frontend 1.58.5, one
+  Resolution Selector linked to all three editors: 1:1 → 16:9 changed all three to 1368×768 at once; a run rendered
+  1368×768 pictures from both pose editors. `GetImageSize` from a 1024×1536 picture: "last run" size until the run,
+  then 1024×1536. Unlinking went back to the widgets (512×768, 832×1216); Undo in Pose Editor restored the previous
+  size. 3D Pose Editor following OpenPose to 3D Body's `pose3d` with 16:9 linked: frame and run 1024×1536 (the
+  input's). No console errors from the pack.
+
 ## SnapRef Moss Region
 
 - First test (2026-12-05): two and three characters, touching, overlapping and small boxes, 3 seeds each; hair and

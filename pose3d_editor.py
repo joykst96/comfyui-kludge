@@ -264,7 +264,9 @@ class KludgePose3DEditor:
             text, W, H = pose3d_in, int(s.get("width") or width), int(s.get("height") or height)
         img, mask, op, _ = render_state(text, W, H, colors=body_colors, outline_px=outline_px)
         out = (img.unsqueeze(0), mask.unsqueeze(0), torch.from_numpy(op).float().div(255.0).unsqueeze(0))
-        if not has_in:
-            return out
-        # the editor shows the input it got while it follows ("Load input" fetches it without a full run)
-        return {"ui": {"pose3d_in": [pose3d_in]}, "result": out}
+        # dims: the size this run rendered, for the editor when width / height come from a node it cannot read
+        ui = {"dims": [W, H]}
+        if has_in:
+            # the editor shows the input it got while it follows ("Load input" fetches it without a full run)
+            ui["pose3d_in"] = [pose3d_in]
+        return {"ui": ui, "result": out}

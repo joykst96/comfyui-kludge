@@ -10,6 +10,7 @@
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
+import { sizeSource, targetSize } from "./linked_size.js";
 
 const NODE = "KludgePose3DEditor";
 const INPUT = "pose3d_in";
@@ -366,10 +367,19 @@ class Pose3DEditor {
     return [find("width"), find("height")];
   }
 
+  // The picture size: while following an input it got, the input's own size (pose3d_editor.py renders that);
+  // else linked_size.js targetSize (widgets, the linked node's value, the last run's size).
+  targetSize() {
+    if (this.state.follow_input !== false && this.appliedInput != null && this.inputLinked()) {
+      return { W: this.state.width, H: this.state.height, from: "pose3d_in" };
+    }
+    return targetSize(this.node, this.state, this.runDims);
+  }
+
   syncState() {
-    const [ww, hw] = this.sizeWidgets();
-    this.state.width = Number(ww?.value) || this.state.width;
-    this.state.height = Number(hw?.value) || this.state.height;
+    const { W, H } = this.targetSize();
+    this.state.width = W;
+    this.state.height = H;
     // until the bodies of the current state are built, the state itself is the truth
     if (this.built) this.state.people = this.people.map((p) => p.getState());
     return this.state;
@@ -643,9 +653,8 @@ class Pose3DEditor {
   // Fit the output's aspect inside the view; the canvas shows exactly the output frame.
   layout() {
     if (!this.renderer) return;
-    const W = this.state.width, H = this.state.height;
-    const [ww, hw] = this.sizeWidgets();
-    const aw = Number(ww?.value) || W, ah = Number(hw?.value) || H;
+    const { W: aw, H: ah } = this.targetSize();
+    this.laidOut = [aw, ah];
     const bw = this.wrap.clientWidth, bh = this.wrap.clientHeight;
     if (bw < 2 || bh < 2) return;
     const s = Math.min(bw / aw, bh / ah);
@@ -853,12 +862,22 @@ class Pose3DEditor {
 
   updateInfo() {
     const s = this.selected;
-    const W = this.state.width, H = this.state.height;
+    const t = this.targetSize();
     const who = s ? `person ${this.people.indexOf(s.person) + 1} (${s.person.body}) · ${CONTROL_NAME[s.bone]} · ` : "";
     const how = this.mode === "move" ? "drag the arrows to move the person"
       : "click a joint, drag the rings to turn it";
-    this.info.textContent = `${who}${W}×${H}, ${this.people.length} people · ${how} · drag empty space to orbit, `
+    this.info.textContent = `${who}${t.W}×${t.H}${sizeSource(t)}, ${this.people.length} people · ${how} · drag empty space to orbit, `
       + "right-drag to pan, wheel to zoom";
+  }
+
+  // Called on every canvas frame: follow a linked size that changed upstream (a Resolution Selector's ratio).
+  poll() {
+    if (!this.renderer || !this.laidOut) return;
+    const { W, H } = this.targetSize();
+    if (W === this.laidOut[0] && H === this.laidOut[1]) return;
+    this.layout();
+    this.updateInfo();
+    requestAnimationFrame(() => this.changed({ edit: false }));
   }
 }
 
@@ -911,7 +930,16 @@ app.registerExtension({
     const onExecuted = node.onExecuted;
     node.onExecuted = function (msg) {
       const r = onExecuted?.apply(this, arguments);
+      const d = msg?.dims; // the size the run got; used for linked inputs the editor cannot read
+      if (Array.isArray(d) && d.length >= 2) editor.runDims = [Number(d[0]), Number(d[1])];
       editor.onExecuted(msg);
+      editor.poll();
+      return r;
+    };
+    const onDrawForeground = node.onDrawForeground;
+    node.onDrawForeground = function () {
+      const r = onDrawForeground?.apply(this, arguments);
+      editor.poll();
       return r;
     };
     const onConnectionsChange = node.onConnectionsChange;
