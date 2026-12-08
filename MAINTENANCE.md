@@ -297,6 +297,11 @@ SnapRef wrapper builds the token groups (`_region_groups`, cached per boxes / to
 - Relies on:
   - Anima's token order: latent / 8, `patch_spatial` 2 (read from the model), flattened row-major
     `b (t h w) d`, one frame. A changed order or patch size gives boxes in the wrong place with no error.
+  - The token grid is rounded up: `pad_to_patch_size` pads an odd latent (e.g. 1448 px = 181 latent columns) by one
+    column / row at the right / bottom. Boxes are mapped onto the image's own extent (`lw`, `lh`, may end in .5), the
+    grid is `ceil`. If core changes the padding (left / top, or cropping), boxes shift with no error.
+  - `_attend_refs` refuses a group set that does not cover every query token: the output rows of an uncovered
+    token would stay unwritten (`new_empty`), which gave NaN and black pictures before the grid was rounded up.
   - `model_options["transformer_options"]` reaching the DIFFUSION_MODEL wrapper's kwargs, and surviving later
     `clone()`s (both node orders are used).
   - Everything SnapRef relies on, plus SnapRef's reference order: non-style pictures first, then style (sorted in
@@ -316,6 +321,8 @@ SnapRef wrapper builds the token groups (`_region_groups`, cached per boxes / to
   - after a SnapRef change: old and new code give bit-identical images for left/right boxes, swapped boxes, one
     picture only, two characters + a Style picture on box 0, and the same graphs without the node;
   - node before and after Anima SnapRef bit-identical;
+  - a size whose latent is odd (1448×1088, 1256×840): a normal picture, the boxes in place (before 2026-12-08 such
+    sizes came out black);
   - with Anima Role Ref KV (`pose_image`, cond only) in both chain orders: full box bit-identical to no box, and
     the two orders bit-identical with boxes;
   - by eye: two different characters in left/right boxes come out as two people, each with her own design.

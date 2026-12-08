@@ -101,6 +101,9 @@ def _attend_refs(self, q, k, v, k_r, v_r, bias, transformer_options):
     if groups is None:
         return _attend(self, q, torch.cat([k_r.expand(b, -1, -1, -1).to(k.dtype), k], dim=1),
                        torch.cat([v_r.expand(b, -1, -1, -1).to(v.dtype), v], dim=1), bias, transformer_options)
+    if sum(idx.shape[0] for idx, _ in groups) != q.shape[1]:   # a token in no group would be left unwritten
+        raise RuntimeError(f"Anima SnapRef Region: the boxes cover a {q.shape[1]}-token image as "
+                           f"{sum(idx.shape[0] for idx, _ in groups)} tokens; please report this with the image size")
     out = None
     for idx, kidx in groups:
         qi = q.index_select(1, idx)
@@ -480,11 +483,12 @@ def _style_start(modes, blocks):
     return min(max(math.floor(_STYLE_FROM * blocks + 0.5), 0), blocks - 1)
 
 
-def _box_tokens(box, canvas_w, canvas_h, th, tw, grow):
+def _box_tokens(box, canvas_w, canvas_h, lh, lw, th, tw, grow):
     """(th * tw,) bool in the model's row-major token order: tokens whose centre is in the box widened by grow
-    tokens."""
-    x0, x1 = box["x"] / canvas_w * tw, (box["x"] + box["width"]) / canvas_w * tw
-    y0, y1 = box["y"] / canvas_h * th, (box["y"] + box["height"]) / canvas_h * th
+    tokens. lh, lw: the image in token units (latent / patch, may end in .5); th, tw: the token grid (rounded up:
+    the model pads an odd latent by one row / column at the bottom / right)."""
+    x0, x1 = box["x"] / canvas_w * lw, (box["x"] + box["width"]) / canvas_w * lw
+    y0, y1 = box["y"] / canvas_h * lh, (box["y"] + box["height"]) / canvas_h * lh
     cy = torch.arange(th, dtype=torch.float32) + 0.5
     cx = torch.arange(tw, dtype=torch.float32) + 0.5
     iy = (cy >= y0 - grow) & (cy <= y1 + grow)
@@ -492,7 +496,7 @@ def _box_tokens(box, canvas_w, canvas_h, th, tw, grow):
     return (iy[:, None] & ix[None, :]).reshape(-1)
 
 
-def _region_groups(region, slots, sizes, modes, th, tw, device):
+def _region_groups(region, slots, sizes, modes, lh, lw, th, tw, device):
     """Per-box reading: (groups for the blocks that read every reference, groups for the blocks before the style
     start). A group is (query token indices, reference key indices or None): the queries that lie in the same set
     of boxes, and the keys of the references given to those boxes (box 0 = everywhere). (None, None) when every
@@ -502,7 +506,7 @@ def _region_groups(region, slots, sizes, modes, th, tw, device):
                            "reference); use separate")
     boxes, assign = region["boxes"], region["assign"]
     (cw, ch), grow = region["canvas"], region["grow"]
-    if abs(cw / ch - tw / th) > 0.02:
+    if abs(cw / ch - lw / lh) > 0.02:
         logger.warning("Anima SnapRef Region: the boxes are for a %dx%d canvas, the image has %dx%d tokens; give "
                        "the box node and Anima SnapRef Region the image's width and height", cw, ch, tw, th)
     inside = []
@@ -516,7 +520,7 @@ def _region_groups(region, slots, sizes, modes, th, tw, device):
         b = boxes[bi - 1]
         if b.get("width", 0) <= 0 or b.get("height", 0) <= 0:
             raise RuntimeError(f"Anima SnapRef Region: box {bi} is empty")
-        inside.append(_box_tokens(b, cw, ch, th, tw, grow))
+        inside.append(_box_tokens(b, cw, ch, lh, lw, th, tw, grow))
     logger.info("Anima SnapRef Region: %dx%d tokens; %s", tw, th, ", ".join(
         f"image_{slot} -> " + ("everywhere" if assign[slot - 1] == 0 else
                                f"box {assign[slot - 1]} ({m.float().mean().item():.0%} of the image)")
@@ -614,12 +618,14 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
         groups = (None, None)
         region = options.get(REGION_KEY)
         if region is not None:
+            # token grid as the model builds it: pad_to_patch_size pads an odd latent, so round up
             p = dm.patch_spatial
-            th, tw = x.shape[-2] // p, x.shape[-1] // p
-            rkey = (region["key"], th, tw, tuple(sizes), x.device)
+            lh, lw = x.shape[-2] / p, x.shape[-1] / p
+            th, tw = math.ceil(lh), math.ceil(lw)
+            rkey = (region["key"], tuple(x.shape[-2:]), tuple(sizes), x.device)
             if rkey not in region_cache:
                 region_cache.clear()
-                region_cache[rkey] = _region_groups(region, slots, sizes, modes, th, tw, x.device)
+                region_cache[rkey] = _region_groups(region, slots, sizes, modes, lh, lw, th, tw, x.device)
             groups = region_cache[rkey]
         for i, (attn, (k_r, v_r)) in enumerate(zip(attns, kv)):
             if i < start:   # before the style start: the leading (non-style) references only

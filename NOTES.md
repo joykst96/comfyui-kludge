@@ -206,6 +206,16 @@ MiniMax H3 (2026-11-18):
   With Block Compile every image, the one without SnapRef too, moved 9–23 dB between the two servers (the compile
   noise in MAINTENANCE "Testing in general"); same pictures to the eye.
 - Node before or after Anima SnapRef: bit-identical (two graphs, one with a Style picture).
+- Black pictures at some sizes (2026-12-08, found in 0.1.11): at 1448×1088 (Resolution Selector 4:3, 1.5 MP) the
+  decoded image was NaN (black, "invalid value encountered in cast" on save), with or without LLLite and Spectrum,
+  with one or two pictures; the KSampler preview looked fine. Region off or every box at 0: fine. The node counted
+  the token grid with a floor (`x.shape // 2`), but the model pads an odd latent (181 columns → 91 tokens), so 68 of
+  6,188 tokens were in no group and their output rows were never written; the boxes were also mapped onto 90
+  columns, one token off per row. All rehearsal sizes (1216×832, 1024²) had even latents. Fix: grid rounded up,
+  boxes mapped on the image's extent in tokens, and an error if a group set does not cover every token. Checks (no
+  Block Compile): five even-size graphs bit-identical to the code before; the 1448×1088 pose workflow (LLLite +
+  Spectrum + SnapRef + two boxes) gives a normal picture with the two characters apart, where the same graph
+  without Region blends them.
 - `box_n` defaults changed from n to 0 before the first release (2026-12-08): a new node changes nothing until a box
   is set, instead of failing on a missing box or quietly boxing a picture nobody placed. With every picture at 0 (or
   a full-canvas box) the node now skips the groups and uses SnapRef's own read.
