@@ -547,3 +547,5 @@ comfy-cli through uvx, `node validate` and `node pack`:
   31 files, the same list as 0.1.11. Before the version commit: `git grep` for dot-form `.bind(`/`.connect(`/`.send(`
   outside docs found nothing, none in the unpacked `node.zip` either; validate passed; ruff E701/E702/E703 clean; no
   tooltip or locale change since 0.1.11. 0.1.10 and 0.1.11 were still Pending at the time.
+- 0.1.10 went Active about 17 h after its upload (read 2026-12-08 09:21 UTC) with the reason "policy-v0.10:
+  reviewed-safe" by a Comfy staff reviewer, not "Passed automated checks": a human review, no automatic pass.
