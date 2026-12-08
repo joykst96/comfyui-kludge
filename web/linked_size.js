@@ -19,8 +19,37 @@ export function resolutionSelector(node, slot) {
   return pyRound(((slot === 0 ? wr : hr) * scale) / mult) * mult;
 }
 
-// The frontend redraws the graph canvas on its own when a widget changes, so an editor polling from
-// onDrawForeground sees a new Resolution Selector ratio right away; a value set from a script shows on the next redraw.
+// Editors check the linked size on a shared timer (watchLinkedSize), not from onDrawForeground: Nodes 2.0 draws
+// nodes as DOM and never calls onDrawForeground, and the legacy canvas skips it for nodes off screen.
+const POLL_MS = 250;
+const watched = new Set();
+let timer = null;
+
+// Calls poll() every POLL_MS while the node is in a graph; stops when the node is removed.
+export function watchLinkedSize(node, poll) {
+  const entry = { node, poll };
+  watched.add(entry);
+  timer ??= setInterval(() => {
+    for (const e of watched) {
+      if (!e.node.graph) continue; // not added yet (nodeCreated runs before the node joins a graph)
+      try {
+        e.poll();
+      } catch (err) {
+        console.warn("[kludge] linked size check failed", err);
+      }
+    }
+    if (!watched.size) {
+      clearInterval(timer);
+      timer = null;
+    }
+  }, POLL_MS);
+  const onRemoved = node.onRemoved;
+  node.onRemoved = function () {
+    watched.delete(entry);
+    return onRemoved?.apply(this, arguments);
+  };
+}
+
 // When the input `name` is linked: {value, from} (value null when it cannot be read before a run); else null.
 export function linkedValue(node, name) {
   const input = node.inputs?.find((i) => i.name === name);

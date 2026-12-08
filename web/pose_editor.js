@@ -5,7 +5,7 @@
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { linkedValue, sizeSource, targetSize } from "./linked_size.js";
+import { linkedValue, sizeSource, targetSize, watchLinkedSize } from "./linked_size.js";
 
 const NODE = "KludgePoseEditor";
 const WIDGET_TYPE = "KLUDGE_POSE";
@@ -791,12 +791,7 @@ app.registerExtension({
       }
       return r;
     };
-    const onDrawForeground = node.onDrawForeground;
-    node.onDrawForeground = function () {
-      const r = onDrawForeground?.apply(this, arguments);
-      editor.poll();
-      return r;
-    };
+    watchLinkedSize(node, () => editor.poll());
     const [w, h] = node.size;
     node.setSize?.([Math.max(w, 380), Math.max(h, 600)]);
     requestAnimationFrame(() => editor.draw());

@@ -10,7 +10,7 @@
 
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
-import { sizeSource, targetSize } from "./linked_size.js";
+import { sizeSource, targetSize, watchLinkedSize } from "./linked_size.js";
 
 const NODE = "KludgePose3DEditor";
 const INPUT = "pose3d_in";
@@ -65,6 +65,23 @@ const el = (tag, attrs = {}, style = {}) => {
   return e;
 };
 const r5 = (v) => Math.round(v * 1e5) / 1e5;
+
+// While dragging, OrbitControls (vendored three r187) listens for pointermove / pointerup on the document. Nodes 2.0
+// stops pointer events inside a node before they reach the document, so the view would not turn there. The canvas
+// (which holds the pointer capture) hands them on; each event is handled once, whichever listener sees it first.
+function forwardOrbitDrag(orbit, canvas) {
+  const seen = new WeakSet();
+  const once = (f) => (e) => {
+    if (seen.has(e)) return;
+    seen.add(e);
+    f(e);
+  };
+  // replaced before the first pointerdown, which is when OrbitControls adds (and later removes) these listeners
+  orbit._onPointerMove = once(orbit._onPointerMove);
+  orbit._onPointerUp = once(orbit._onPointerUp);
+  canvas.addEventListener("pointermove", (e) => { if (orbit._pointers.length) orbit._onPointerMove(e); });
+  canvas.addEventListener("pointerup", (e) => { if (orbit._pointers.length) orbit._onPointerUp(e); });
+}
 
 function defaultState(W = 832, H = 1216) {
   return {
@@ -325,6 +342,7 @@ class Pose3DEditor {
     this.camera = new T.PerspectiveCamera(36, 1, 0.05, 100);
     this.orbit = new T.OrbitControls(this.camera, canvas);
     this.orbit.enableDamping = false;
+    forwardOrbitDrag(this.orbit, canvas);
     this.orbit.addEventListener("change", () => this.requestDraw());
     this.orbit.addEventListener("end", () => this.saveCamera());
     this.tc = new T.TransformControls(this.camera, canvas);
@@ -936,12 +954,7 @@ app.registerExtension({
       editor.poll();
       return r;
     };
-    const onDrawForeground = node.onDrawForeground;
-    node.onDrawForeground = function () {
-      const r = onDrawForeground?.apply(this, arguments);
-      editor.poll();
-      return r;
-    };
+    watchLinkedSize(node, () => editor.poll());
     const onConnectionsChange = node.onConnectionsChange;
     node.onConnectionsChange = function () {
       const r = onConnectionsChange?.apply(this, arguments);

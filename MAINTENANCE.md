@@ -38,8 +38,11 @@ Recheck a node after updating anything in its row.
   getMinHeight})`, `nodeCreated`, `node.onExecuted`, `api.fetchApi`, `api.apiURL`), no `scripts/utils.js` or other internal module. If a frontend update drops one,
   the node shows a plain socket or no canvas; the value stays JSON, so saved workflows keep their content. The
   backend accepts the custom types' values as is (it validates only INT/FLOAT/STRING/BOOLEAN/COMBO); a ComfyUI that
-  starts checking unknown widget types would reject them. None of the three was checked in the Vue node mode
-  (Nodes 2.0) or with touch input.
+  starts checking unknown widget types would reject them. All three were checked in Nodes 2.0 (the Vue node mode)
+  as well as the classic canvas (frontend 1.58.5); not with touch input.
+- Nodes 2.0 never calls `node.onDrawForeground` and stops pointer events inside a node before they reach the
+  document. So nothing here may rely on either: linked sizes are polled on a timer (`watchLinkedSize`), and the 3D
+  editor hands OrbitControls' drag events on from its canvas (`forwardOrbitDrag`).
 
 ## Block Compile
 
@@ -537,11 +540,15 @@ Written from the idea only; checks are against the core model (same output witho
   starts to reformat them, JSON.parse fails and the button says so), partial prompts staying valid, and the
   editor's prompt id being its node id or ending in `:<id>` (inside a subgraph; not tested). It goes through the
   normal queue, so it waits behind a running job and shows up in the queue list.
-- Linked `width` / `height`: as in Bounding Box Editor (`web/linked_size.js`), polled from `onDrawForeground`
-  (`poll` relays out when the size differs from `laidOut`). While following an input it has received
+- Linked `width` / `height`: as in Bounding Box Editor (`web/linked_size.js`, `watchLinkedSize`; `poll` relays out
+  when the size differs from `laidOut`). While following an input it has received
   (`appliedInput`), the frame keeps the input's size, as Python renders it; a link is not followed then. The run
   returns `ui.dims` (the size it rendered).
 - Mirror assumes an X-symmetric rig with `l_`/`r_` pairs (exact on MHR).
+- `forwardOrbitDrag` relies on the vendored OrbitControls' `_onPointerMove` / `_onPointerUp` (bound functions it adds
+  to the document on pointerdown and removes on pointerup) and `_pointers`. Rebuilding the bundle from another three
+  version: check that orbiting still turns the view in Nodes 2.0, and that the same drag turns it by the same amount
+  in the classic canvas (a doubled turn means both paths handled the events).
 - Untested: many nodes at once (one WebGL context each; browsers allow about 16).
 - Check:
   - JS against Python: random rotations on 19 control bones plus an offset; JS and Python bone and vertex positions
@@ -581,8 +588,9 @@ Written from the idea only; checks are against the core model (same output witho
   text: the editor shows another shape than the run gets. Python logs a warning when the box JSON's canvas shape
   differs from `width` / `height`, and the editor takes the run's size (`ui.dims`) afterwards. Other sources show
   "linked size unknown: run once" until a run.
-- The editor follows an upstream change in `node.onDrawForeground`, so it needs the graph canvas to redraw (it does
-  when a widget changes; a value set from a script shows on the next redraw).
+- The editor follows an upstream change on a shared 250 ms timer (`watchLinkedSize` in `web/linked_size.js`), in
+  both node modes. It skips an editor whose canvas is not shown (the classic canvas hides DOM widgets off screen), so
+  that one catches up when it comes into view.
 - Check:
   - Against core: the same boxes through this node and core (as `bboxes` JSON and as `editor_state`): `bboxes`
     and `elements` equal, previews pixel-identical.

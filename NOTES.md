@@ -252,6 +252,19 @@ MiniMax H3 (2026-11-18):
   then 1024×1536. Unlinking went back to the widgets (512×768, 832×1216); Undo in Pose Editor restored the previous
   size. 3D Pose Editor following OpenPose to 3D Body's `pose3d` with 16:9 linked: frame and run 1024×1536 (the
   input's). No console errors from the pack.
+- 2026-12-08, Nodes 2.0 (frontend 1.58.5). The check above was on the classic canvas only. In Nodes 2.0 a changed
+  Resolution Selector ratio reached none of the three editors: `onDrawForeground` was called 0 times. Now polled on a
+  timer; in Nodes 2.0 and the classic canvas 1:1 → 16:9 → 9:16 reached all three within a second, and a removed node
+  left the list.
+- Same day, 3D Pose Editor in Nodes 2.0: dragging empty space did not turn the view (camera unchanged; the canvas got
+  pointerdown, the pointer capture and the moves, but nothing above the node did, so OrbitControls' document
+  listeners never ran). The canvas now hands the moves on. After the fix the view turns and the camera is saved in
+  Nodes 2.0; in the classic canvas the same drag gives the same camera as before the change (-2.814, -0.955, -0.528),
+  so no event is handled twice. Ring drags (TransformControls listens on the canvas) worked in both modes.
+- Also checked in Nodes 2.0: all 14 nodes add and draw; Pose Editor joint drag, width / height buttons; Bounding Box
+  Editor draw, typing and Backspace / Delete in a description (the node stays); twelve example workflows open
+  with kludge widget values equal to the saved ones; a SnapRef workflow saved in the 0.1.3–0.1.9 widget order
+  shows its values by name; a pose (3D LLLite) and a SnapRef workflow queued from Nodes 2.0 ran without errors.
 
 ## SnapRef Moss Region
 
