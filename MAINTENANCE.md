@@ -290,8 +290,9 @@ SnapRef wrapper builds the token groups (`_region_groups`, cached per boxes / to
 `_ksr_region` on every patched attention for the call; `_attend_refs` reads them.
 
 - How it reads: image query tokens are grouped by the set of boxes they lie in. Each group attends, in one softmax,
-  to the keys of the pictures given to those boxes followed by the image keys, with the same bias as SnapRef; a group
-  in no box attends to the image keys alone (the stock attention). Overlaps read both pictures. A per-query mask in one
+  to the keys of the pictures given to those boxes followed by the image keys, with the same bias as SnapRef; box 0
+  counts as a box over everything, and a group with no picture attends to the image keys alone (the stock attention).
+  When every picture is read everywhere there is one group with every picture: SnapRef's own read is used instead. Overlaps read both pictures. A per-query mask in one
   call would do the same, but comfy-kitchen's int8 attention with a [1, 1, Lq, Lk] mask is about 3x slower.
 - Relies on:
   - Anima's token order: latent / 8, `patch_spatial` 2 (read from the model), flattened row-major
@@ -310,7 +311,8 @@ SnapRef wrapper builds the token groups (`_region_groups`, cached per boxes / to
 - Retire when SnapRef ships per-region reading for Anima, or if core attention gets a fast per-query mask (then one
   masked call is simpler than groups).
 - Check (no Block Compile, inductor caches off, fixed seeds):
-  - one box over the whole canvas with every picture in it is bit-identical to SnapRef without this node;
+  - every `box_n` at 0 (the defaults) and one box over the whole canvas with every picture in it are bit-identical
+    to SnapRef without this node (both take SnapRef's own read: `_region_groups` returns no groups);
   - after a SnapRef change: old and new code give bit-identical images for left/right boxes, swapped boxes, one
     picture only, two characters + a Style picture on box 0, and the same graphs without the node;
   - node before and after Anima SnapRef bit-identical;

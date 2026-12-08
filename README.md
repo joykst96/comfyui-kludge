@@ -70,10 +70,10 @@ Block Compile.
 - About 0.9 GB per 1 MP picture; from five pictures on lower `ref_megapixels`.
 
 **Anima SnapRef Region** (`KludgeAnimaSnapRefRegion`) — one box per Anima SnapRef picture, so two characters don't
-blend: each picture is read only inside its box, and outside every box nothing is read. Draw the boxes with Bounding
+blend: each picture is read only inside its box, and outside every box only the pictures left at 0. Draw the boxes with Bounding
 Box Editor (or Create Bounding Boxes) and connect `bboxes`; `width` / `height` as on the box node and the latent.
-`box_1` … `box_6` give the box of each SnapRef picture input (0 = the whole image, e.g. for a Style picture). The
-prompt stays as usual (scene only). Keep `grow` at 0 when boxes touch. About +0.3 s per image.
+`box_1` … `box_6` give the box of each SnapRef picture input; they start at 0 (the whole image, as without this
+node), so set the ones that go in a box and leave a Style picture at 0. The prompt stays as usual (scene only). Keep `grow` at 0 when boxes touch. About +0.3 s per image.
 
 **Anima NegPip** (`KludgeAnimaNegPip`) — a negative prompt that works at CFG 1 (Turbo LoRA): the negative is
 appended to the positive with negative weights, and `(tag:-1)` written in the positive works the same. Takes

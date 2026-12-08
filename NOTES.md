@@ -206,6 +206,9 @@ MiniMax H3 (2026-11-18):
   With Block Compile every image, the one without SnapRef too, moved 9–23 dB between the two servers (the compile
   noise in MAINTENANCE "Testing in general"); same pictures to the eye.
 - Node before or after Anima SnapRef: bit-identical (two graphs, one with a Style picture).
+- `box_n` defaults changed from n to 0 before the first release (2026-12-08): a new node changes nothing until a box
+  is set, instead of failing on a missing box or quietly boxing a picture nobody placed. With every picture at 0 (or
+  a full-canvas box) the node now skips the groups and uses SnapRef's own read.
 - With Anima Role Ref KV (3.2.3, v3.1, `pose_image` only, strength 0.8, cond only), no Block Compile, both chain
   orders: full box = no box in each order, the orders bit-identical to each other with and without boxes; the two
   characters separated with the pose kept.

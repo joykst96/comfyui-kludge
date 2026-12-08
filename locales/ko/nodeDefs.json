@@ -137,7 +137,7 @@
     }
   },
   "KludgeAnimaSnapRefRegion": {
-    "description": "Anima SnapRef (kludge)의 레퍼런스 이미지마다 박스를 하나씩 정합니다. 각 이미지는 자기 박스 안의 그림에만 반영되므로 두 캐릭터가 섞이지 않습니다. 어느 박스에도 들지 않은 곳은 레퍼런스를 읽지 않습니다.",
+    "description": "Anima SnapRef (kludge)의 레퍼런스 이미지마다 박스를 하나씩 정합니다. 각 이미지는 자기 박스 안의 그림에만 반영되므로 두 캐릭터가 섞이지 않습니다. 박스 번호는 모두 0(이미지 전체, 이 노드가 없을 때와 같음)에서 시작하므로 박스에 넣을 그림만 번호를 바꿉니다. 어느 박스에도 들지 않은 곳은 0으로 둔 그림만 읽습니다.",
     "inputs": {
       "model": {
         "tooltip": "Anima SnapRef (kludge)를 건 모델(이 노드의 앞이든 뒤든 됩니다)."
@@ -152,22 +152,22 @@
         "tooltip": "박스 노드에 준 높이(생성할 이미지 높이)."
       },
       "box_1": {
-        "tooltip": "SnapRef 노드의 image 입력을 넣을 박스 번호(박스 미리보기에 표시된 번호). 0 = 이미지 전체(Style 이미지용). SnapRef 노드에 연결하지 않은 입력은 무시합니다."
+        "tooltip": "SnapRef 노드의 image 입력을 넣을 박스 번호(박스 미리보기에 표시된 번호). 0(기본값) = 이미지 전체, 이 노드가 없을 때와 같습니다(Style 이미지 등). SnapRef 노드에 연결하지 않은 입력은 무시합니다."
       },
       "box_2": {
-        "tooltip": "SnapRef 노드의 image_2를 넣을 박스 번호. 0 = 이미지 전체."
+        "tooltip": "SnapRef 노드의 image_2를 넣을 박스 번호. 0(기본값) = 이미지 전체."
       },
       "box_3": {
-        "tooltip": "SnapRef 노드의 image_3을 넣을 박스 번호. 0 = 이미지 전체."
+        "tooltip": "SnapRef 노드의 image_3을 넣을 박스 번호. 0(기본값) = 이미지 전체."
       },
       "box_4": {
-        "tooltip": "SnapRef 노드의 image_4를 넣을 박스 번호. 0 = 이미지 전체."
+        "tooltip": "SnapRef 노드의 image_4를 넣을 박스 번호. 0(기본값) = 이미지 전체."
       },
       "box_5": {
-        "tooltip": "SnapRef 노드의 image_5를 넣을 박스 번호. 0 = 이미지 전체."
+        "tooltip": "SnapRef 노드의 image_5를 넣을 박스 번호. 0(기본값) = 이미지 전체."
       },
       "box_6": {
-        "tooltip": "SnapRef 노드의 image_6을 넣을 박스 번호. 0 = 이미지 전체."
+        "tooltip": "SnapRef 노드의 image_6을 넣을 박스 번호. 0(기본값) = 이미지 전체."
       },
       "grow": {
         "tooltip": "모든 박스를 이 토큰 수만큼 넓힙니다(1토큰 = 16 px). 박스끼리 맞닿아 있으면 0으로 둡니다. 넓히면 옆 캐릭터의 장신구가 섞여 들 수 있습니다."

@@ -495,7 +495,8 @@ def _box_tokens(box, canvas_w, canvas_h, th, tw, grow):
 def _region_groups(region, slots, sizes, modes, th, tw, device):
     """Per-box reading: (groups for the blocks that read every reference, groups for the blocks before the style
     start). A group is (query token indices, reference key indices or None): the queries that lie in the same set
-    of boxes, and the keys of the references given to those boxes (box 0 = everywhere)."""
+    of boxes, and the keys of the references given to those boxes (box 0 = everywhere). (None, None) when every
+    picture is read everywhere (all 0 or boxes over the whole image): the same as without the node."""
     if slots is None:
         raise RuntimeError("Anima SnapRef Region: does not work with multi_layout stitch (the pictures become one "
                            "reference); use separate")
@@ -516,6 +517,12 @@ def _region_groups(region, slots, sizes, modes, th, tw, device):
         if b.get("width", 0) <= 0 or b.get("height", 0) <= 0:
             raise RuntimeError(f"Anima SnapRef Region: box {bi} is empty")
         inside.append(_box_tokens(b, cw, ch, th, tw, grow))
+    logger.info("Anima SnapRef Region: %dx%d tokens; %s", tw, th, ", ".join(
+        f"image_{slot} -> " + ("everywhere" if assign[slot - 1] == 0 else
+                               f"box {assign[slot - 1]} ({m.float().mean().item():.0%} of the image)")
+        for slot, m in zip(slots, inside)))
+    if all(m.all() for m in inside):   # every picture everywhere: SnapRef's own read, no groups
+        return None, None
     sig = torch.zeros(th * tw, dtype=torch.long)
     for i, m in enumerate(inside):
         sig |= m.long() << i
@@ -527,10 +534,6 @@ def _region_groups(region, slots, sizes, modes, th, tw, device):
         for out, keep in ((full, refs), (lead, [i for i in refs if modes[i] != "style"])):
             sel = [torch.arange(starts[i], starts[i] + sizes[i]) for i in keep]
             out.append((idx, torch.cat(sel).to(device) if sel else None))
-    logger.info("Anima SnapRef Region: %dx%d tokens; %s", tw, th, ", ".join(
-        f"image_{slot} -> " + ("everywhere" if assign[slot - 1] == 0 else
-                               f"box {assign[slot - 1]} ({m.float().mean().item():.0%} of the image)")
-        for slot, m in zip(slots, inside)))
     return full, lead
 
 
@@ -832,11 +835,12 @@ class KludgeAnimaSnapRefRegion:
                               "tooltip": "The width set on the box node (the image width)."}),
             "height": ("INT", {"default": 1024, "min": 16, "max": 16384, "step": 16,
                                "tooltip": "The height set on the box node (the image height)."}),
-            **{f"box_{n}": ("INT", {"default": n, "min": 0, "max": 64,
+            **{f"box_{n}": ("INT", {"default": 0, "min": 0, "max": 64,
                                     "tooltip": ("Box of the SnapRef node's image input" if n == 1 else
                                                 f"Box of the SnapRef node's image_{n}") +
-                                               ", as numbered in the box preview. 0 = the whole image (for a Style "
-                                               "picture). Pictures not connected there are ignored."})
+                                               ", as numbered in the box preview. 0 (default) = the whole image, "
+                                               "as without this node (e.g. for a Style picture). Pictures not "
+                                               "connected there are ignored."})
                for n in range(1, 7)},
             "grow": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 16.0, "step": 0.5,
                                "tooltip": "Widen every box by this many tokens (16 px each). Keep 0 when boxes "
@@ -847,8 +851,9 @@ class KludgeAnimaSnapRefRegion:
     FUNCTION = "apply"
     CATEGORY = "kludge"
     DESCRIPTION = ("One box per reference picture of Anima SnapRef (kludge): each picture is read only by the image "
-                   "inside its box, so two characters no longer blend. Outside every box the image reads no "
-                   "reference.")
+                   "inside its box, so two characters no longer blend. Every picture starts at 0 (the whole image, "
+                   "as without this node): set box_n for the pictures that go in a box. Outside every box the image "
+                   "reads only the pictures left at 0.")
 
     def apply(self, model, bboxes, width, height, box_1, box_2, box_3, box_4, box_5, box_6, grow):
         boxes = [{k: float(b[k]) for k in ("x", "y", "width", "height")} for b in _box_list(bboxes)]
