@@ -28,7 +28,7 @@ It checks the zips and writes the body files next to them; the zips can be delet
 
 ```
 Load Diffusion Model → Anima INT8 Quantize → LoRA loader(s) → Anima 2.9B LoRA Remap
-  → Anima SPEED → Spectrum → Anima Block Compile → Anima SnapRef → Anima NegPip → KSampler
+  → Anima SPEED → Spectrum → Anima Block Compile → Anima SnapRef → Anima SnapRef Region → Anima NegPip → KSampler
 ```
 
 Every node is optional; keep the order.
@@ -68,6 +68,12 @@ Block Compile.
   order): SnapRef for the character, Role Ref KV with only a `pose_image` for the pose.
 - `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit.
 - About 0.9 GB per 1 MP picture; from five pictures on lower `ref_megapixels`.
+
+**Anima SnapRef Region** (`KludgeAnimaSnapRefRegion`) — one box per Anima SnapRef picture, so two characters don't
+blend: each picture is read only inside its box, and outside every box nothing is read. Draw the boxes with Bounding
+Box Editor (or Create Bounding Boxes) and connect `bboxes`; `width` / `height` as on the box node and the latent.
+`box_1` … `box_6` give the box of each SnapRef picture input (0 = the whole image, e.g. for a Style picture). The
+prompt stays as usual (scene only). Keep `grow` at 0 when boxes touch. About +0.3 s per image.
 
 **Anima NegPip** (`KludgeAnimaNegPip`) — a negative prompt that works at CFG 1 (Turbo LoRA): the negative is
 appended to the positive with negative weights, and `(tag:-1)` written in the positive works the same. Takes

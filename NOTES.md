@@ -183,6 +183,36 @@ MiniMax H3 (2026-11-18):
   current with a linked strength, the two workflows in real use: 9 of 9 as expected, save and reopen moved nothing, no
   unknown-layout warning; API graphs bit-identical again.
 
+## Anima SnapRef Region
+
+- Why (2026-12-08): with two different characters SnapRef blends them into one design unless each is described in
+  the prompt. Test: 2B int8 convrot + Spectrum + Block Compile, CK, 1216×832, er_sde 30 steps, Character mode, a
+  prompt with only the scene (two girls in a park / at a cafe), boxes left and right (528×784 px, 32 px apart, 41%
+  of the image each); two pairs of characters (one with attributes swapped between the two), 3 seeds:
+  - SnapRef alone: 12 of 12 blended (both people with the same hat and cape, or the same hair color and one set of
+    accessories for both).
+  - Per box: 12 of 12 separated, each with her own hair, eye color, outfit and accessories.
+  - One picture in the left box only: the right person came out plain; 1 of 12 copied the cape and skirt there
+    (outside every box, so through the image's own attention, as on MOSS).
+- Time per image (fresh server per setup, seeds 2–7): 4.64 s without SnapRef, 6.03 s SnapRef with two pictures,
+  6.31 s per box (+0.28 s, +5%). No recompile warnings.
+- Groups rather than a mask: one call with a per-query additive mask [1, 1, Lq, Lk] is exact with comfy-kitchen's
+  int8 kernel (-inf too, no NaN) but took 6.3 ms against 2.0 ms per call; the groups take 3.9 ms against SnapRef's
+  2.8 ms (two pictures).
+- Rehearsed first as a test node that swapped SnapRef's read at run time. The kludge node against it (old SnapRef
+  code + test node), no Block Compile, inductor caches off, the same 11 graphs on one server each (left/right,
+  swapped, one picture, no SnapRef, the other pair and scene, two characters + a Style picture on box 0, the same
+  without boxes, a full-canvas box, …): 11 of 11 bit-identical, and the full-canvas box bit-identical to no box.
+  With Block Compile every image, the one without SnapRef too, moved 9–23 dB between the two servers (the compile
+  noise in MAINTENANCE "Testing in general"); same pictures to the eye.
+- Node before or after Anima SnapRef: bit-identical (two graphs, one with a Style picture).
+- With Anima Role Ref KV (3.2.3, v3.1, `pose_image` only, strength 0.8, cond only), no Block Compile, both chain
+  orders: full box = no box in each order, the orders bit-identical to each other with and without boxes; the two
+  characters separated with the pose kept.
+- A prompt per box was rehearsed too (each box's image tokens cross-attend to their own text). Boxes with only their
+  own tags merged the two people; with the shared prompt repeated in each box text they separated 3 of 3, as did one
+  natural-language prompt describing the left and the right girl (9 of 9) at no cost. Not added.
+
 ## SnapRef Moss Region
 
 - First test (2026-12-05): two and three characters, touching, overlapping and small boxes, 3 seeds each; hair and

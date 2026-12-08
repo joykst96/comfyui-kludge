@@ -36,6 +36,9 @@ Changed here: how the model is patched and how the target forward runs.
   6. Mode-gated branch LoRAs (v2s: mode style) are read as SnapRef reads them, but only branches of the
      reference stream are supported: they are added to the hooks of the reference pass, so the target
      forward does not change. A target-stream branch would need per-row hooks and raises an error.
+  7. Not in SnapRef: per-box reading (Anima SnapRef Region, below). The image queries are grouped by the boxes
+     they are in, and each group attends to the keys of its boxes' references only (one call per group; the
+     same as a -inf mask on the other references' keys, which Comfy Kitchen computes about 3x slower).
 Not ported: ref_guidance (with its APG correction, which SnapRef credits to ElectronGirl's
 ComfyUI-Anima-Ref-Adapter, Apache-2.0), use_batch, the picture picker node.
 
@@ -66,6 +69,7 @@ from comfy.weight_adapter.lora import LoRAAdapter
 logger = logging.getLogger(__name__)
 
 KEY = "kludge_snapref"
+REGION_KEY = "kludge_snapref_region"   # transformer option set by Anima SnapRef Region
 _BRANCH_PREFIX = "anima_ref_kv.branch."
 # Anima-2.9B inserts these blocks into the 28-block base
 _INSERTED_29B = frozenset((2, 5, 8, 11, 14, 17, 21, 24, 27, 30, 33, 36))
@@ -88,6 +92,31 @@ def _attend(attn, q, k, v, bias, transformer_options):
                                         transformer_options=transformer_options)
 
 
+def _attend_refs(self, q, k, v, k_r, v_r, bias, transformer_options):
+    """Attention over [reference keys, k]. q, k, v [B, S, heads, dim]; k_r, v_r [1, R, heads, dim]; bias None or
+    [B or 1, 1, 1, R]. With boxes (self._ksr_region: [(query indices, reference key indices or None)], see
+    _region_groups) each group of queries reads only the references of its boxes; None = no reference."""
+    groups = self._ksr_region   # class default None (see _patch_attention)
+    b = q.shape[0]
+    if groups is None:
+        return _attend(self, q, torch.cat([k_r.expand(b, -1, -1, -1).to(k.dtype), k], dim=1),
+                       torch.cat([v_r.expand(b, -1, -1, -1).to(v.dtype), v], dim=1), bias, transformer_options)
+    out = None
+    for idx, kidx in groups:
+        qi = q.index_select(1, idx)
+        if kidx is None:
+            o = _attend(self, qi, k, v, None, transformer_options)
+        else:
+            kg = k_r.index_select(1, kidx).expand(b, -1, -1, -1).to(k.dtype)
+            vg = v_r.index_select(1, kidx).expand(b, -1, -1, -1).to(v.dtype)
+            o = _attend(self, qi, torch.cat([kg, k], dim=1), torch.cat([vg, v], dim=1),
+                        None if bias is None else bias.index_select(-1, kidx), transformer_options)
+        if out is None:
+            out = o.new_empty((b, q.shape[1], o.shape[-1]))
+        out.index_copy_(1, idx, o)
+    return out
+
+
 def _attention_forward(self, x, context=None, rope_emb=None, transformer_options={}):
     state = self._ksr_state   # class default None (see _patch_attention)
     if state is None:
@@ -106,15 +135,13 @@ def _read(self, q, k, v, transformer_options):
     n = self._ksr_split   # rows [0, n) and [n, B) are the two groups; 0 = every row reads the reference
     b = q.shape[0]
     if n == 0:
-        out = _attend(self, q, torch.cat([k_r.expand(b, -1, -1, -1).to(k.dtype), k], dim=1),
-                      torch.cat([v_r.expand(b, -1, -1, -1).to(v.dtype), v], dim=1), bias, transformer_options)
+        out = _attend_refs(self, q, k, v, k_r, v_r, bias, transformer_options)
         return self.output_dropout(self.output_proj(out))
     if self._ksr_ref_last:
-        plain, ref, m = slice(0, n), slice(n, b), b - n
+        plain, ref = slice(0, n), slice(n, b)
     else:
-        ref, plain, m = slice(0, n), slice(n, b), n
-    out_ref = _attend(self, q[ref], torch.cat([k_r.expand(m, -1, -1, -1).to(k.dtype), k[ref]], dim=1),
-                      torch.cat([v_r.expand(m, -1, -1, -1).to(v.dtype), v[ref]], dim=1), bias, transformer_options)
+        ref, plain = slice(0, n), slice(n, b)
+    out_ref = _attend_refs(self, q[ref], k[ref], v[ref], k_r, v_r, bias, transformer_options)
     out_plain = _attend(self, q[plain], k[plain], v[plain], None, transformer_options)
     out = torch.cat([out_plain, out_ref] if self._ksr_ref_last else [out_ref, out_plain], dim=0)
     return self.output_dropout(self.output_proj(out))
@@ -149,9 +176,7 @@ def _compute_attention(self, q, k, v, transformer_options={}):
     if bias is not None and bias.shape[0] > 1:   # fidelity < 1: one bias per row, the same within each kind
         r = self._ksr_rowsel[0 if positive else 1]
         bias = bias[r:r + 1]
-    b = q.shape[0]
-    out = _attend(self, q, torch.cat([self._ksr_k.expand(b, -1, -1, -1).to(k.dtype), k], dim=1),
-                  torch.cat([self._ksr_v.expand(b, -1, -1, -1).to(v.dtype), v], dim=1), bias, transformer_options)
+    out = _attend_refs(self, q, k, v, self._ksr_k, self._ksr_v, bias, transformer_options)
     return self.output_dropout(self.output_proj(out))
 
 
@@ -171,7 +196,7 @@ def _patch_attention():
     have the original forward inlined and no guard that notices the replacement: they would keep running without
     ever reading the reference, with no error or warning. Dropping the compiled code makes them compile again."""
     if not _state["patched"]:
-        for name in ("_ksr_state", "_ksr_rec", "_ksr_k", "_ksr_v", "_ksr_bias"):
+        for name in ("_ksr_state", "_ksr_rec", "_ksr_k", "_ksr_v", "_ksr_bias", "_ksr_region"):
             setattr(predict2.Attention, name, None)
         predict2.Attention._ksr_split = 0
         predict2.Attention._ksr_ref_last = True
@@ -455,15 +480,72 @@ def _style_start(modes, blocks):
     return min(max(math.floor(_STYLE_FROM * blocks + 0.5), 0), blocks - 1)
 
 
-def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond, uncond_bias):
+def _box_tokens(box, canvas_w, canvas_h, th, tw, grow):
+    """(th * tw,) bool in the model's row-major token order: tokens whose centre is in the box widened by grow
+    tokens."""
+    x0, x1 = box["x"] / canvas_w * tw, (box["x"] + box["width"]) / canvas_w * tw
+    y0, y1 = box["y"] / canvas_h * th, (box["y"] + box["height"]) / canvas_h * th
+    cy = torch.arange(th, dtype=torch.float32) + 0.5
+    cx = torch.arange(tw, dtype=torch.float32) + 0.5
+    iy = (cy >= y0 - grow) & (cy <= y1 + grow)
+    ix = (cx >= x0 - grow) & (cx <= x1 + grow)
+    return (iy[:, None] & ix[None, :]).reshape(-1)
+
+
+def _region_groups(region, slots, sizes, modes, th, tw, device):
+    """Per-box reading: (groups for the blocks that read every reference, groups for the blocks before the style
+    start). A group is (query token indices, reference key indices or None): the queries that lie in the same set
+    of boxes, and the keys of the references given to those boxes (box 0 = everywhere)."""
+    if slots is None:
+        raise RuntimeError("Anima SnapRef Region: does not work with multi_layout stitch (the pictures become one "
+                           "reference); use separate")
+    boxes, assign = region["boxes"], region["assign"]
+    (cw, ch), grow = region["canvas"], region["grow"]
+    if abs(cw / ch - tw / th) > 0.02:
+        logger.warning("Anima SnapRef Region: the boxes are for a %dx%d canvas, the image has %dx%d tokens; give "
+                       "the box node and Anima SnapRef Region the image's width and height", cw, ch, tw, th)
+    inside = []
+    for slot in slots:
+        bi = assign[slot - 1]
+        if bi == 0:
+            inside.append(torch.ones(th * tw, dtype=torch.bool))
+            continue
+        if bi > len(boxes):
+            raise RuntimeError(f"Anima SnapRef Region: box_{slot} is {bi}, but there are {len(boxes)} boxes")
+        b = boxes[bi - 1]
+        if b.get("width", 0) <= 0 or b.get("height", 0) <= 0:
+            raise RuntimeError(f"Anima SnapRef Region: box {bi} is empty")
+        inside.append(_box_tokens(b, cw, ch, th, tw, grow))
+    sig = torch.zeros(th * tw, dtype=torch.long)
+    for i, m in enumerate(inside):
+        sig |= m.long() << i
+    starts = [sum(sizes[:i]) for i in range(len(sizes))]
+    full, lead = [], []
+    for s in torch.unique(sig).tolist():
+        idx = (sig == s).nonzero().squeeze(1).to(device)
+        refs = [i for i in range(len(sizes)) if s & (1 << i)]
+        for out, keep in ((full, refs), (lead, [i for i in refs if modes[i] != "style"])):
+            sel = [torch.arange(starts[i], starts[i] + sizes[i]) for i in keep]
+            out.append((idx, torch.cat(sel).to(device) if sel else None))
+    logger.info("Anima SnapRef Region: %dx%d tokens; %s", tw, th, ", ".join(
+        f"image_{slot} -> " + ("everywhere" if assign[slot - 1] == 0 else
+                               f"box {assign[slot - 1]} ({m.float().mean().item():.0%} of the image)")
+        for slot, m in zip(slots, inside)))
+    return full, lead
+
+
+def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond, uncond_bias, slots=None):
     """modes: the mode each reference is encoded in; ref_loras: {mode: reference-pass LoRA}.
     biases: logit bias per reference (strength + log weight). in_uncond: every row reads the reference.
     uncond_bias: None, or the extra bias with which the negative rows read it (fidelity < 1).
+    slots: the picture input (1 = image, 2 = image_2, ...) of each reference, for Anima SnapRef Region; None after
+    stitching.
     Style references come after the others when modes are mixed (apply), so a block before the style start reads a
     prefix of the keys."""
     if any(a == "style" and b != "style" for a, b in zip(modes, modes[1:])):
         raise RuntimeError("SnapRef (kludge): style references must come last when modes are mixed")
     digest = _digest(ref_latents, ref_cond, "|".join(modes))
+    region_cache = {}
 
     def wrapper(executor, x, timesteps, context, fps=None, padding_mask=None, **kwargs):
         dm = executor.class_obj
@@ -526,12 +608,24 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
                   rows * positive.index(False) if False in positive else 0)
         start = _style_start(modes, len(attns))
         lead = sum(n for n, m in zip(sizes, modes) if m != "style")   # tokens of the references read everywhere
+        groups = (None, None)
+        region = options.get(REGION_KEY)
+        if region is not None:
+            p = dm.patch_spatial
+            th, tw = x.shape[-2] // p, x.shape[-1] // p
+            rkey = (region["key"], th, tw, tuple(sizes), x.device)
+            if rkey not in region_cache:
+                region_cache.clear()
+                region_cache[rkey] = _region_groups(region, slots, sizes, modes, th, tw, x.device)
+            groups = region_cache[rkey]
         for i, (attn, (k_r, v_r)) in enumerate(zip(attns, kv)):
             if i < start:   # before the style start: the leading (non-style) references only
                 attn._ksr_k, attn._ksr_v = k_r[:, :lead], v_r[:, :lead]
                 attn._ksr_bias = None if bias is None else bias[..., :lead]
+                attn._ksr_region = groups[1]
             else:
                 attn._ksr_k, attn._ksr_v, attn._ksr_bias = k_r, v_r, bias
+                attn._ksr_region = groups[0]
             attn._ksr_split, attn._ksr_ref_last, attn._ksr_state = split, ref_last, "read"
             attn._ksr_rows, attn._ksr_rowsel = x.shape[0], rowsel
         try:
@@ -539,7 +633,7 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
         finally:
             for attn in attns:
                 attn._ksr_state = None
-                attn._ksr_k = attn._ksr_v = attn._ksr_bias = None
+                attn._ksr_k = attn._ksr_v = attn._ksr_bias = attn._ksr_region = None
     return wrapper
 
 
@@ -667,16 +761,22 @@ class KludgeAnimaSnapRef:
             _adapters[path] = _Adapter(path)
         ad = _adapters[path]
         block_map = _block_map(ad.block_indices, model.get_model_object("diffusion_model"))
-        refs = [(px[:1], float(w), mode if m == "same" else m)
-                for px, w, m in ((image, weight_1, mode), (image_2, weight_2, mode_2), (image_3, weight_3, mode_3),
-                                 (image_4, weight_4, mode_4), (image_5, weight_5, mode_5), (image_6, weight_6, mode_6))
+        # (picture, weight, mode, input slot: 1 = image, 2 = image_2, ... for Anima SnapRef Region)
+        refs = [(px[:1], float(w), mode if m == "same" else m, slot)
+                for slot, (px, w, m) in enumerate(
+                    ((image, weight_1, mode), (image_2, weight_2, mode_2), (image_3, weight_3, mode_3),
+                     (image_4, weight_4, mode_4), (image_5, weight_5, mode_5), (image_6, weight_6, mode_6)), 1)
                 if px is not None and w > 0]
         if not refs:
             raise ValueError("SnapRef (kludge): every reference has weight 0")
+        slots = True
         if len(refs) > 1 and multi_layout == "stitch":
-            refs = [(_stitch([px for px, _, _ in refs]), 1.0, mode)]
+            refs = [(_stitch([r[0] for r in refs]), 1.0, mode, 0)]
+            slots = None
         # style references last (keys are order-free), so the blocks that skip them read a prefix (_make_wrapper)
         refs = sorted(refs, key=lambda r: r[2] == "style")
+        slots = slots and [r[3] for r in refs]
+        refs = [r[:3] for r in refs]
         modes = [m for _, _, m in refs]
         # style needs a style branch: say so before any encoding. One reference-pass LoRA per mode in use
         patches, ref_loras = {}, {}
@@ -694,11 +794,73 @@ class KludgeAnimaSnapRef:
             raise RuntimeError(f"SnapRef (kludge): only {len(loaded)} of {len(patches)} target LoRA weights fit this model")
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, KEY, _apply_model_wrapper)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY,
-                               _make_wrapper(ad, ref_loras, list(latents), cond, modes, biases, ref_in_uncond, uncond_bias))
+                               _make_wrapper(ad, ref_loras, list(latents), cond, modes, biases, ref_in_uncond, uncond_bias,
+                                             slots))
         _run_outside(m)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, KEY, _outer_sample_wrapper)
         m.add_callback_with_key(comfy.patcher_extension.CallbacksMP.ON_DETACH, KEY, _on_detach)
         logger.info("KludgeAnimaSnapRef: %s, reference %s, mode %s, strength %g, fidelity %g%s", adapter,
                     ", ".join(f"{w}x{h} w{wt:g}" for (w, h), (_, wt, _) in zip(sizes, refs)), "+".join(modes), strength, fidelity,
                     ", in uncond" if ref_in_uncond else "")
+        return (m,)
+
+
+# ---------------------------------------------------------------------------------------------------
+# per-box reading
+
+def _box_list(bboxes):
+    """Create Bounding Boxes' bboxes output ([[{x, y, width, height}, ...]] in canvas pixels) -> list of boxes."""
+    if isinstance(bboxes, dict):
+        return [bboxes]
+    if isinstance(bboxes, list) and bboxes and isinstance(bboxes[0], list):
+        return bboxes[0]
+    return list(bboxes or [])
+
+
+class KludgeAnimaSnapRefRegion:
+    """Tells Anima SnapRef (kludge) where each picture goes. Only sets a transformer option: the SnapRef wrapper
+    knows the encoded references and builds the token groups (_region_groups)."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {
+            "model": ("MODEL", {"tooltip": "A model with Anima SnapRef (kludge) on it (before or after this node)."}),
+            # forceInput: the frontend draws BOUNDING_BOX as a one-box x/y/width/height editor otherwise
+            "bboxes": ("BOUNDING_BOX", {"forceInput": True, "tooltip": "bboxes output of Bounding Box Editor or "
+                                                                        "Create Bounding Boxes."}),
+            "width": ("INT", {"default": 1024, "min": 16, "max": 16384, "step": 16,
+                              "tooltip": "The width set on the box node (the image width)."}),
+            "height": ("INT", {"default": 1024, "min": 16, "max": 16384, "step": 16,
+                               "tooltip": "The height set on the box node (the image height)."}),
+            **{f"box_{n}": ("INT", {"default": n, "min": 0, "max": 64,
+                                    "tooltip": ("Box of the SnapRef node's image input" if n == 1 else
+                                                f"Box of the SnapRef node's image_{n}") +
+                                               ", as numbered in the box preview. 0 = the whole image (for a Style "
+                                               "picture). Pictures not connected there are ignored."})
+               for n in range(1, 7)},
+            "grow": ("FLOAT", {"default": 0.0, "min": 0.0, "max": 16.0, "step": 0.5,
+                               "tooltip": "Widen every box by this many tokens (16 px each). Keep 0 when boxes "
+                                          "touch: a wider box lets the neighbour's accessories leak in."}),
+        }}
+
+    RETURN_TYPES = ("MODEL",)
+    FUNCTION = "apply"
+    CATEGORY = "kludge"
+    DESCRIPTION = ("One box per reference picture of Anima SnapRef (kludge): each picture is read only by the image "
+                   "inside its box, so two characters no longer blend. Outside every box the image reads no "
+                   "reference.")
+
+    def apply(self, model, bboxes, width, height, box_1, box_2, box_3, box_4, box_5, box_6, grow):
+        boxes = [{k: float(b[k]) for k in ("x", "y", "width", "height")} for b in _box_list(bboxes)]
+        if not boxes:
+            raise RuntimeError("Anima SnapRef Region: no boxes in bboxes")
+        assign = (box_1, box_2, box_3, box_4, box_5, box_6)
+        region = {"boxes": boxes, "assign": assign, "canvas": (int(width), int(height)), "grow": float(grow)}
+        region["key"] = repr(sorted(region.items()))
+        m = model.clone()
+        options = dict(m.model_options.get("transformer_options", {}))
+        options[REGION_KEY] = region
+        m.model_options["transformer_options"] = options
+        logger.info("Anima SnapRef Region: %d boxes on %dx%d, pictures -> boxes %s, grow %g", len(boxes), width,
+                    height, list(assign), grow)
         return (m,)

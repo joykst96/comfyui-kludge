@@ -14,6 +14,7 @@ Recheck a node after updating anything in its row.
 | Spectrum on MOSS-Image, MiniMax H3 | ComfyUI 0.45.0, comfy-kitchen 0.2.41 | 2026-11-18 |
 | Guider Track Model | ComfyUI 0.45.0, comfy-aimdo 0.6.0 | 2026-11-18 |
 | SnapRef | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; SnapRef node 87bdacd (v2a), 39e6b32 (v2s PRE1), reference cache as in 68f635b | 2026-11-20 … 12-01 |
+| Anima SnapRef Region | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; Anima Role Ref KV 3.2.3 (v3.1 weights) | 2026-12-08 |
 | NegPip | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 | 2026-11-29 |
 | Pose Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-04 |
 | OpenPose to 3D Body, 3D Pose Editor | ComfyUI 0.45.0, frontend 1.58.5, MHR v1.2.2, LLLite anima_3dpose_outline_7000 | 2026-12-04 |
@@ -281,6 +282,41 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
     LLLite) the same way: when those changed by about as much, core changed the numbers for everyone; when only the
     combination changed or it
     looks broken, one of the silent breaks above.
+
+## Anima SnapRef Region
+
+Per-box reading for Anima SnapRef. The node itself only puts the boxes in `transformer_options[REGION_KEY]`; the
+SnapRef wrapper builds the token groups (`_region_groups`, cached per boxes / token grid / reference sizes) and sets
+`_ksr_region` on every patched attention for the call; `_attend_refs` reads them.
+
+- How it reads: image query tokens are grouped by the set of boxes they lie in. Each group attends, in one softmax,
+  to the keys of the pictures given to those boxes followed by the image keys, with the same bias as SnapRef; a group
+  in no box attends to the image keys alone (the stock attention). Overlaps read both pictures. A per-query mask in one
+  call would do the same, but comfy-kitchen's int8 attention with a [1, 1, Lq, Lk] mask is about 3x slower.
+- Relies on:
+  - Anima's token order: latent / 8, `patch_spatial` 2 (read from the model), flattened row-major
+    `b (t h w) d`, one frame. A changed order or patch size gives boxes in the wrong place with no error.
+  - `model_options["transformer_options"]` reaching the DIFFUSION_MODEL wrapper's kwargs, and surviving later
+    `clone()`s (both node orders are used).
+  - Everything SnapRef relies on, plus SnapRef's reference order: non-style pictures first, then style (sorted in
+    `apply`); the picture slot (1-based input) is carried to the wrapper (`slots`) so `box_n` follows the input,
+    not the sorted order.
+- Breaks silently:
+  - The box node's canvas size differing from the image: boxes are stretched (a warning when the aspect ratio
+    differs by more than 0.02, nothing when only the size differs at the same ratio, which is fine).
+  - A new SnapRef read path that calls `_attend` directly instead of `_attend_refs`: that path ignores the boxes.
+- Rules: `multi_layout` stitch is refused (the pictures become one reference). Style pictures that a block reads
+  later (Mix, `_STYLE_FROM`) are left out of the groups before that block (`lead` groups), as in SnapRef.
+- Retire when SnapRef ships per-region reading for Anima, or if core attention gets a fast per-query mask (then one
+  masked call is simpler than groups).
+- Check (no Block Compile, inductor caches off, fixed seeds):
+  - one box over the whole canvas with every picture in it is bit-identical to SnapRef without this node;
+  - after a SnapRef change: old and new code give bit-identical images for left/right boxes, swapped boxes, one
+    picture only, two characters + a Style picture on box 0, and the same graphs without the node;
+  - node before and after Anima SnapRef bit-identical;
+  - with Anima Role Ref KV (`pose_image`, cond only) in both chain orders: full box bit-identical to no box, and
+    the two orders bit-identical with boxes;
+  - by eye: two different characters in left/right boxes come out as two people, each with her own design.
 
 ## SnapRef Moss Region
 
