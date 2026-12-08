@@ -265,6 +265,9 @@ MiniMax H3 (2026-11-18):
   Editor draw, typing and Backspace / Delete in a description (the node stays); twelve example workflows open
   with kludge widget values equal to the saved ones; a SnapRef workflow saved in the 0.1.3–0.1.9 widget order
   shows its values by name; a pose (3D LLLite) and a SnapRef workflow queued from Nodes 2.0 ran without errors.
+- Classic canvas after the change: 3D ring drag (rotation saved, camera unchanged, orbit back on), Pose Editor joint
+  drag, Bounding Box Editor box drawing all as before. A 3D Pose Editor off screen now relays out while hidden when
+  the linked ratio changes (before, only once drawn); brought into view it showed the 16:9 frame and value correctly.
 
 ## SnapRef Moss Region
 
