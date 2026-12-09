@@ -22,6 +22,8 @@ Recheck a node after updating anything in its row.
 | SnapRef Moss Region | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; SnapRef Moss 24d0564, adapter snapref_moss_v1_pre1 | 2026-12-05 |
 | Bounding Box Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-07 |
 | Korean translations (`locales/ko`) | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-06 |
+| Block Compile, INT8 Quantize (convrot), Spectrum (Anima 2B, with and without a LoRA) | ComfyUI 0.47.0, comfy-kitchen 0.2.42, torch 2.14.1+cu130; images bit-identical to 0.45.0, same speed and peak memory | 2026-12-09 |
+| Pose Editor, 3D Pose Editor, Bounding Box Editor (classic canvas), Korean translations | ComfyUI 0.47.0, frontend 1.59.15 | 2026-12-09 |
 
 ## Testing in general
 
