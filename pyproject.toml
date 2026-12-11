@@ -1,7 +1,7 @@
 [project]
 name = "kludge"
 description = "Makeshift helper nodes, mostly for Anima (2B / 2.9B): INT8 quantize on load, 2.9B LoRA remap, Spectrum, SPEED, block compile, guider model tracking, SnapRef, NegPip, OpenPose pose editor, OpenPose to 3D body and 3D pose editor for the Anima 3D pose LLLite."
-version = "0.2.0"
+version = "0.2.1"
 license = { text = "MIT AND Apache-2.0" }
 requires-python = ">=3.10"
 # Only what ComfyUI already ships (torch, safetensors, comfy_kitchen); nothing to install.

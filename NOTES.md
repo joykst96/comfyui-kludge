@@ -331,6 +331,10 @@ unless said otherwise.
 - The int8 read does not depend on `--use-ck-attention`: the int8 model file names `comfy_kitchen_int8` for every
   block, and a server started with PyTorch attention gave 16.9 and 25.0 dB between the two modes as well.
 - With Spectrum after the node (two boxes): 13.1 → 7.7 s on one server, nearly the same pictures.
+- ComfyUI 0.45.0 (comfy-kitchen 0.2.41, the pack at 24d0564): `attention` pytorch bit-identical to the pack's node
+  with one picture and with two (weights 1 / 0.5, fidelity 0.75); the overlapping-box case the same picture on two
+  servers. The base model alone differs between 0.45.0 and 0.47.0 (68 dB), so pictures of one version are no
+  reference for the other.
 - Not adopted: K/V stored contiguous per layer instead of a view into one tensor (no difference in the softmax
   time). Not tried: rotating the queries instead of the keys (would remove the rotation and its copies, but not
   the pack's numbers).
@@ -643,3 +647,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
   `tools/check_locales.py`: ko 14 nodes ok (after the remap description change). At the time 0.1.12 was Active
   ("Passed automated checks") and 0.1.11 still Pending.
   0.2.0 went Active with "Passed automated checks" within about 1.5 h (read 12:27 UTC); 0.1.11 still Pending then.
+- 2026-12-11, 0.2.1 (SnapRef Moss computed in the pack, new node SnapRef Moss (kludge), `attention` input on both
+  SnapRef Moss nodes). SnapRef Moss Region's pictures change with the default `attention` model (pytorch gives the
+  old ones) and the SnapRef Moss pack is no longer needed. 31 files: 0.2.0's with `snapref_moss.py` in place of
+  `snapref_moss_region.py`. Before the version commit: no dot-form `.bind(`/`.connect(`/`.send(` outside docs;
+  validate passed; ruff E701/E702/E703 clean; `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.47.0 and 0.45.0.
