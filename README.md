@@ -84,10 +84,20 @@ no node. At CFG above 1 it costs about 27% more time.
 
 ## MOSS-Image
 
-**SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — one character reference per layout box, so two characters
-don't blend. Needs the [SnapRef Moss](https://github.com/ArcAnima/SnapRef) pack and its adapter
-(`models/snapref_moss`). Give each picture the number of its box (`box_1` … `box_4`); `width` / `height` as on the
-box node. Keep `grow` and `feather` at 0 when boxes touch.
+**SnapRef Moss** (`KludgeSnapRefMoss`) — character reference with the
+[SnapRef Moss](https://github.com/ArcAnima/SnapRef) adapter (`snapref_moss_v1_pre1` in `models/snapref_moss`); the
+SnapRef Moss pack itself is not needed. One to four pictures of one character; write only the scene in the prompt.
+`fidelity` below 1 lets the prompt change the outfit. A picture is read whole unless a mask is connected (Load
+Image's mask output for a transparent background); background removal is not built in.
+- `attention`: model reads the pictures with the attention function of the model's own blocks, which is Comfy
+  Kitchen's int8 attention for an int8 model file (Base int8, 11.4 s without a reference: one picture 13.0 → 12.5 s
+  against the SnapRef Moss node, two pictures at `fidelity` 0.75 19.3 → 15.3 s). pytorch gives that node's picture,
+  bit for bit.
+
+**SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — the same with one character per layout box, so two characters
+don't blend. Give each picture the number of its box (`box_1` … `box_4`); `width` / `height` as on the box node.
+Keep `grow` and `feather` at 0 when boxes touch. Two boxes add 2.4 s to an 11.4 s image, three at 1536×1024
+2.6 s to 20.1 s.
 ```
 Load Diffusion Model → SnapRef Moss Region → SkipLayerGuidanceDiTSimple → KSampler
 Create Bounding Boxes ─ bboxes ─┘   └ elements → MOSS-Image Layout Prompt → positive
@@ -144,9 +154,8 @@ Parts follow other projects' code, whose licenses are kept:
 - `block_compile.py`: AnimaBlockCompile from anima_lora by Seunghyun Ji (MIT, LICENSE-anima-lora).
 - `spectrum.py`, `speed.py`: ComfyUI-Spectrum-KSampler by sorryhyun (MIT, LICENSE-spectrum-ksampler);
   the spectral expansion in `speed.py` follows anima_lora's `spd_core` (LICENSE-anima-lora).
-- `snapref.py`, `snapref_moss_region.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
-  each file's header lists what was taken and changed. `snapref_moss_region.py` imports the SnapRef Moss pack at run
-  time instead of copying it.
+- `snapref.py`, `snapref_moss.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
+  each file's header lists what was taken and changed.
 - `web/vendor/three/three.bundle.mjs`: the parts of three.js r187 the 3D Pose Editor uses, with OrbitControls and
   TransformControls (MIT, `web/vendor/three/LICENSE`). Its `bind` and `connect` method calls are written in property
   form (same meaning); `web/vendor/three/README.md` says why and how it is built.

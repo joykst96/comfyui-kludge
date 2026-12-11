@@ -174,8 +174,64 @@
       }
     }
   },
+  "KludgeSnapRefMoss": {
+    "description": "SnapRef Moss 어댑터로 MOSS-Image에 캐릭터 레퍼런스를 겁니다. 한 캐릭터의 이미지를 1~4장 넣고, 장면은 프롬프트에 씁니다. 캐릭터가 여럿이면 SnapRef Moss Region을 씁니다.",
+    "inputs": {
+      "adapter": {
+        "tooltip": "SnapRef Moss 어댑터(models/snapref_moss)"
+      },
+      "image_1": {
+        "tooltip": "캐릭터 이미지. 장면은 프롬프트에 씁니다. 학습 때처럼 0.5메가픽셀 이하로 줄이고, 키우지는 않습니다"
+      },
+      "strength": {
+        "tooltip": "레퍼런스 이미지를 반영하는 세기. 1 = 학습된 그대로, 0 = 끔(모델만), 최대 2"
+      },
+      "fidelity": {
+        "tooltip": "1 = 학습된 그대로: 이미지의 세부를 모두 따릅니다. 낮출수록 프롬프트의 영향이 커집니다(네거티브 쪽도 이미지를 읽어서 CFG가 이미지 쪽으로 덜 밉니다). 0.5~0.75면 캐릭터는 유지되고 옷은 프롬프트를 따릅니다"
+      },
+      "background": {
+        "tooltip": "이미지의 어느 부분을 읽을지 정합니다. auto: 마스크(투명 영역)가 있으면 그 부분을 빼고, 없으면 이미지 전체. remove: auto와 같지만 마스크가 없으면 오류. keep: 이미지 전체"
+      },
+      "image_2": {
+        "tooltip": "같은 캐릭터의 다른 이미지(예: 첫 이미지가 얼굴이면 전신)"
+      },
+      "image_3": {
+        "tooltip": "같은 캐릭터의 다른 이미지(예: 첫 이미지가 얼굴이면 전신)"
+      },
+      "image_4": {
+        "tooltip": "같은 캐릭터의 다른 이미지(예: 첫 이미지가 얼굴이면 전신)"
+      },
+      "mask_1": {
+        "tooltip": "Load Image가 내보내는 image_1의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
+      },
+      "mask_2": {
+        "tooltip": "Load Image가 내보내는 image_2의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
+      },
+      "mask_3": {
+        "tooltip": "Load Image가 내보내는 image_3의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
+      },
+      "mask_4": {
+        "tooltip": "Load Image가 내보내는 image_4의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
+      },
+      "weight_1": {
+        "tooltip": "다른 이미지와 견준 image_1의 비중(0 = 무시). 전체 세기는 strength 그대로입니다"
+      },
+      "weight_2": {
+        "tooltip": "다른 이미지와 견준 image_2의 비중(0 = 무시). 전체 세기는 strength 그대로입니다"
+      },
+      "weight_3": {
+        "tooltip": "다른 이미지와 견준 image_3의 비중(0 = 무시). 전체 세기는 strength 그대로입니다"
+      },
+      "weight_4": {
+        "tooltip": "다른 이미지와 견준 image_4의 비중(0 = 무시). 전체 세기는 strength 그대로입니다"
+      },
+      "attention": {
+        "tooltip": "레퍼런스 이미지를 읽는 attention 함수입니다. model: 모델의 블록이 쓰는 함수(int8 모델 파일은 Comfy Kitchen int8 attention을 지정하고 있어 읽기가 약 4배 빠르며, 결과는 strength를 1% 바꾼 정도로 달라집니다). pytorch: PyTorch attention으로, SnapRef Moss 노드와 같은 값이 나옵니다"
+      }
+    }
+  },
   "KludgeSnapRefMossRegion": {
-    "description": "레이아웃 박스(Create Bounding Boxes → MOSS-Image Layout Prompt)마다 캐릭터를 한 명씩 넣는 SnapRef Moss입니다. 각 레퍼런스 이미지를 지정한 박스 안에만 반영하므로 서로 다른 캐릭터가 섞이지 않습니다. SnapRef Moss 노드팩이 필요합니다.",
+    "description": "레이아웃 박스(Create Bounding Boxes → MOSS-Image Layout Prompt)마다 캐릭터를 한 명씩 넣는 SnapRef Moss입니다. 각 레퍼런스 이미지를 지정한 박스 안에만 반영하므로 서로 다른 캐릭터가 섞이지 않습니다.",
     "inputs": {
       "adapter": {
         "tooltip": "SnapRef Moss 어댑터(models/snapref_moss)"
@@ -196,10 +252,10 @@
         "tooltip": "image_1을 넣을 박스 번호(Create Bounding Boxes 미리보기에 표시된 번호)"
       },
       "strength": {
-        "tooltip": "SnapRef Moss와 같습니다. 1 = 학습된 그대로, 0 = 끔"
+        "tooltip": "레퍼런스 이미지를 반영하는 세기. 1 = 학습된 그대로, 0 = 끔(모델만), 최대 2"
       },
       "fidelity": {
-        "tooltip": "SnapRef Moss와 같습니다. 낮출수록 프롬프트의 영향이 커집니다"
+        "tooltip": "1 = 학습된 그대로: 이미지의 세부를 모두 따릅니다. 낮출수록 프롬프트의 영향이 커집니다(네거티브 쪽도 이미지를 읽어서 CFG가 이미지 쪽으로 덜 밉니다). 0.5~0.75면 캐릭터는 유지되고 옷은 프롬프트를 따릅니다"
       },
       "grow": {
         "tooltip": "모든 박스를 이 토큰 수만큼 넓힙니다(1토큰 = 16 px). 박스끼리 맞닿아 있으면 0으로 둡니다. 넓히면 옆 캐릭터의 장신구가 섞여 들 수 있습니다"
@@ -208,10 +264,10 @@
         "tooltip": "박스 경계에서 바깥쪽으로 이 토큰 수만큼 레퍼런스의 영향을 서서히 줄입니다. 박스끼리 맞닿아 있으면 0으로 둡니다"
       },
       "background": {
-        "tooltip": "SnapRef Moss (Advanced)와 같습니다"
+        "tooltip": "이미지의 어느 부분을 읽을지 정합니다. auto: 마스크(투명 영역)가 있으면 그 부분을 빼고, 없으면 이미지 전체. remove: auto와 같지만 마스크가 없으면 오류. keep: 이미지 전체"
       },
       "mask_1": {
-        "tooltip": "Load Image가 내보내는 image_1의 마스크(투명한 부분은 반영하지 않습니다)"
+        "tooltip": "Load Image가 내보내는 image_1의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
       },
       "weight_1": {
         "tooltip": "지정한 박스 안에서 image_1을 반영하는 세기(1 = 학습된 그대로, 0 = 끔)"
@@ -220,7 +276,7 @@
         "tooltip": "box_2에 넣을 캐릭터 이미지"
       },
       "mask_2": {
-        "tooltip": "Load Image가 내보내는 image_2의 마스크(투명한 부분은 반영하지 않습니다)"
+        "tooltip": "Load Image가 내보내는 image_2의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
       },
       "box_2": {
         "tooltip": "image_2를 넣을 박스 번호(Create Bounding Boxes 미리보기에 표시된 번호)"
@@ -232,7 +288,7 @@
         "tooltip": "box_3에 넣을 캐릭터 이미지"
       },
       "mask_3": {
-        "tooltip": "Load Image가 내보내는 image_3의 마스크(투명한 부분은 반영하지 않습니다)"
+        "tooltip": "Load Image가 내보내는 image_3의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
       },
       "box_3": {
         "tooltip": "image_3을 넣을 박스 번호(Create Bounding Boxes 미리보기에 표시된 번호)"
@@ -244,13 +300,16 @@
         "tooltip": "box_4에 넣을 캐릭터 이미지"
       },
       "mask_4": {
-        "tooltip": "Load Image가 내보내는 image_4의 마스크(투명한 부분은 반영하지 않습니다)"
+        "tooltip": "Load Image가 내보내는 image_4의 마스크(투명하거나 칠해서 지운 부분은 반영하지 않습니다)"
       },
       "box_4": {
         "tooltip": "image_4를 넣을 박스 번호(Create Bounding Boxes 미리보기에 표시된 번호)"
       },
       "weight_4": {
         "tooltip": "지정한 박스 안에서 image_4를 반영하는 세기(1 = 학습된 그대로, 0 = 끔)"
+      },
+      "attention": {
+        "tooltip": "레퍼런스 이미지를 읽는 attention 함수입니다. model: 모델의 블록이 쓰는 함수(int8 모델 파일은 Comfy Kitchen int8 attention을 지정하고 있어 읽기가 약 4배 빠르며, 결과는 strength를 1% 바꾼 정도로 달라집니다). pytorch: PyTorch attention으로, SnapRef Moss 노드와 같은 값이 나옵니다"
       }
     }
   },

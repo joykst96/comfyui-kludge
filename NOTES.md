@@ -285,6 +285,60 @@ MiniMax H3 (2026-11-18):
   workflows saved before load with their values in place, the image is bit-identical to the run before. Core nodes
   that take bboxes use `force_input=True` the same way.
 
+### In-pack computation (2026-12-11)
+
+The Region node imported the SnapRef Moss pack's private modules at run time; `snapref_moss.py` now computes the
+adapter itself and adds the one-softmax node SnapRef Moss (kludge). ComfyUI 0.47.0, comfy-kitchen 0.2.42, Base int8
+convrot, w4a8 TE, 28 steps, CFG 4, euler / simple, SLG 22, seeds 2 and 3, references with transparent backgrounds
+unless said otherwise.
+
+- Equivalence, `attention` pytorch against pictures of the pack's nodes and the old Region made beforehand: 18 of 18
+  bit-identical on one server (base model, one picture, two pictures with weights 1 / 0.5 at fidelity 0.75, one
+  picture in a full-canvas box, two touching boxes, two overlapping boxes at 1024×1536 with grow 1, feather 2,
+  weight 0.7, fidelity 0.7, strength 0.9, three boxes at 1536×1024 with one unmasked picture, two unmasked pictures
+  with background keep, a SnapRef Moss node in front), with a `/free` in the middle; again 14 of 14 without the pack
+  installed and in another order.
+- With the read zeroed the read forward gives the base model's picture bit for bit (one picture, two boxes, two
+  boxes at fidelity 0.7).
+- Where the time went (CUDA-synced timers, 1024², one picture of 635 keys): a block without the read 4.9 ms, with
+  it 7.2 ms; the reference softmax in PyTorch 1.08 ms per block (4096 queries), more than the block's own int8
+  attention (1.4 ms for 4096 + text queries over all keys) would suggest. The same softmax through Comfy Kitchen's
+  int8 attention: 0.26 ms (635 keys), 0.44 ms (1340), 0.58 ms (1980); error against float32 on random data 1.5%
+  (bf16 PyTorch 0.2%).
+- Seconds per image, a fresh server per case, seed 1 discarded, mean of seeds 2–4. The base model alone: 11.39
+  (1024²), 19.95 (1024×1536), 20.09 (1536×1024).
+
+  | case | pack / old Region | pytorch, box queries only | model (int8) |
+  |---|---|---|---|
+  | one picture | 13.03 | | 12.45 |
+  | two pictures, weights 1 / 0.5, fidelity 0.75 | 19.27 | | 15.28 |
+  | two boxes | 14.69 | 14.05 | 13.79 |
+  | two boxes, unmasked pictures (background keep) | 18.96 | 16.30 | 14.17 |
+  | three boxes, 1536×1024 | 29.19 | 24.13 | 22.67 |
+  | two overlapping boxes, 1024×1536, fidelity 0.7 | 31.23 | | 25.25 |
+
+  Box queries only is free (bit-identical) and matters most with many keys. With the int8 read it still saves
+  0.45 s on the unmasked pair (14.55 → 14.10) and 1.8 s on three boxes (24.35 → 22.52).
+- Kept rotations: at fidelity below 1 the positive and negative prompts alternate and every switch rotated the keys
+  of all 42 blocks again, 13.8 ms per picture and switch (3.0 s of the overlapping-box image under the timers).
+  Keeping the last two lengths: 26.33 → 25.25 s (two pictures, one softmax: 15.67 → 15.28 s), pictures bit-identical
+  in both attention modes. Costs up to a quarter more K/V memory at fidelity below 1.
+- K/V memory as before: 313 MB one masked picture, 660 MB two, 1949 MB two unmasked, 1634 MB three (one unmasked).
+- `attention` model against pytorch, same seed: 13.2–22.6 dB over 14 pictures. pytorch at strength 0.99 against
+  strength 1: 12.3–22.7 dB over 10. By eye on 12 pairs the characters hold equally (hair and eye colors, ribbons,
+  pins, cardigans, ties, three characters apart); the differences are of the kind another seed makes (a pose, a
+  cup, a small accessory).
+- The int8 read does not depend on `--use-ck-attention`: the int8 model file names `comfy_kitchen_int8` for every
+  block, and a server started with PyTorch attention gave 16.9 and 25.0 dB between the two modes as well.
+- With Spectrum after the node (two boxes): 13.1 → 7.7 s on one server, nearly the same pictures.
+- Not adopted: K/V stored contiguous per layer instead of a view into one tensor (no difference in the softmax
+  time). Not tried: rotating the queries instead of the keys (would remove the rotation and its copies, but not
+  the pack's numbers).
+- Dropped against the pack: isnetis background removal (onnxruntime and a 176 MB model for what a mask input does).
+  An unmasked picture is read whole. In the test of 2026-12-05 that never brought the reference's background into
+  the image; it cost likeness (jacket, belt, pouch dropped) when the background was over 60% of the picture, and
+  three times the K/V memory.
+
 ## NegPip
 
 - The negative's `</s>`, flipped, washes the whole picture out (soft, painterly, faded) in every way of joining
