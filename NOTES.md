@@ -677,3 +677,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
   old ones) and the SnapRef Moss pack is no longer needed. 31 files: 0.2.0's with `snapref_moss.py` in place of
   `snapref_moss_region.py`. Before the version commit: no dot-form `.bind(`/`.connect(`/`.send(` outside docs;
   validate passed; ruff E701/E702/E703 clean; `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.47.0 and 0.45.0.
+- 2026-12-13, 0.3.0 (Anima SnapRef `two_characters` for SnapRef v3 weights). One-person results with v2 weights are
+  unchanged (bit-identical to 0.2.1, 5 of 5). 31 files, the same list as 0.2.1. Before the version commit: no
+  dot-form `.bind(`/`.connect(`/`.send(` outside docs; validate passed; ruff E701/E702/E703 clean;
+  `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.47.0. Three workflows saved with older widget orders were
+  opened in the frontend (1.59.15) and run with v3 weights: values in place, `two_characters` off.
