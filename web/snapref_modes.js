@@ -28,7 +28,7 @@ const LAYOUTS = [
   [...HEAD, "ref_in_uncond", "multi_layout", "ref_megapixels", "ref_caption", "weight_1", ...PER_PICTURE],
 ];
 // The current order (snapref.py): HEAD, weight_1, ref_in_uncond, multi_layout, ref_megapixels, ref_caption,
-// PER_PICTURE. No old layout has a BOOLEAN at this index. Widgets added later go at the end, so a longer list with
+// PER_PICTURE, two_characters (added after 0.2.1, at the end). No old layout has a BOOLEAN at this index. Widgets added later go at the end, so a longer list with
 // the BOOLEAN here is the current order too.
 const CURRENT_BOOLEAN_AT = HEAD.length + 1;
 

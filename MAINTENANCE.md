@@ -203,8 +203,30 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
 - Right after installing the patch the node calls `torch.compiler.reset()`. Blocks compiled earlier in the session
   have the original forward inlined and dynamo has no guard for a replaced class method: without the reset they
   silently never read the reference. Costs one more compile per session.
-- v2s branch LoRAs (`anima_ref_kv.branch.<branch>.<module>.down / up / alpha`, metadata `branches`): only
-  reference-stream branches are supported; a target-stream branch raises an error in that mode.
+- Branch LoRAs (`anima_ref_kv.branch.<branch>.<module>.down / up / alpha`, metadata `branches`; v2s: style, v3:
+  duo_ref and duo_tgt for the mode `duo`). A reference-stream branch is added to the hooks of the reference pass.
+  A target-stream branch (v3 `duo_tgt`, on `self_attn` q/k/v/output_proj only; any other module is refused) must
+  act only on the rows that read the reference, so it is not merged into the weights: for the length of one model
+  call `_make_wrapper` replaces those four Linears of every `self_attn` with a `_RowLora` (the Linear plus the
+  delta on rows `split` / `ref_last`, as `_read` splits them) and puts the Linears back in `finally`.
+  - Why a module swap: the delta comes before the q/k norm, so it cannot be added after `compute_qkv`, and copying
+    `compute_qkv` here would tie the pack to core's code. The swap goes through whatever forward runs.
+  - `two_characters` maps Character & Style -> `duo` and Character -> `char_duo` (the `char` embedding row with the
+    branches of `duo`), as the SnapRef node's `DUO_OF` / `row_mode`. Two character pictures at most; stitch refused.
+  - The swap is made after the reference pass (the reference stream never runs the target branch) and not at all
+    in a call without positive rows.
+  - Silent breaks: core calling a projection outside the model call that the wrapper covers, or caching the
+    Linear objects (the delta would be skipped: pictures look like `two_characters` with blended outfits, about
+    10 dB from the right one). A compiled block that does not notice the swapped module type would do the same;
+    torch 2.14 guards on it (checked: bit-identical on a fresh server and after runs without the branch).
+    `_RowLora` holds the same constants on every block so the blocks keep sharing one compiled graph.
+  - Not supported: Anima Role Ref KV "cond only" on the same model (it calls self-attention on a part of the
+    batch; `_compute_attention` raises). Not tested: Role Ref KV in its other mode, Anima SnapRef Region, 2.9B.
+  - Check: against the SnapRef node (`SnapRef` with `two_characters`, `SnapRefMixSockets` for two characters +
+    style), bf16 weights, pytorch attention, `--fp32-unet`: 42–50 dB; `two_characters` on against off is about
+    10 dB in both nodes. With Block Compile: the same prompt after other kinds of runs and on a fresh server is
+    bit-identical (inductor disk caches off). Older weights: bit-identical to the previous code, and
+    `two_characters` on them is refused with the node's own message.
 - Relies on:
   - `predict2.Attention`: `forward(x, context, rope_emb, transformer_options)`, `compute_qkv` returning
     `[batch, tokens, heads, dim]`, `compute_attention`, `attn_op`, `comfy_attention`, `output_proj`,

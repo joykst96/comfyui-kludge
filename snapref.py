@@ -13,7 +13,8 @@ reference stream (_rope, _encode_reference), the reference image sizing and stit
 _stitch), the cache key (_ref_digest; here _digest, and _model_token), parking the cache on the CPU between runs and joining several
 references block by block (_RefSet, _concat_kv), the wrapper's structure (_make_wrapper,
 _outer_sample_wrapper), the weight file list (_adapter_files), the node inputs, the branch LoRA format (v2s), the meaning of mode /
-strength / weights / fidelity, the mode labels (simple.py MODES), and from its Mix (mix_rules.py) the
+strength / weights / fidelity, the mode labels (simple.py MODES), the two-character modes (duo, char_duo:
+DUO_OF, row_mode, check_duo; here _DUO_OF, _Adapter.row_mode), and from its Mix (mix_rules.py) the
 depth from which a style picture mixed with other modes is read (STYLE_FROM, first_block; here
 _STYLE_FROM, _style_start). Here style references are put last and early blocks read a prefix of the
 keys; Mix leaves them out of the attention call.
@@ -33,9 +34,11 @@ Changed here: how the model is patched and how the target forward runs.
      reaches it, so SnapRef works next to them.
   5. strength, reference weights and fidelity are an additive attention mask on the reference keys,
      passed to the model's own attention function (Comfy Kitchen takes float masks).
-  6. Mode-gated branch LoRAs (v2s: mode style) are read as SnapRef reads them, but only branches of the
-     reference stream are supported: they are added to the hooks of the reference pass, so the target
-     forward does not change. A target-stream branch would need per-row hooks and raises an error.
+  6. Mode-gated branch LoRAs (v2s: mode style; v3: the two-character mode "duo") are read as SnapRef reads
+     them. Branches of the reference stream are added to the hooks of the reference pass. A branch of the
+     target stream (v3's duo_tgt) must act only on the batch rows that read the reference, so it cannot be
+     merged into the weights: during a model call the four Linears of every self-attention are swapped for
+     a wrapper (_RowLora) that adds the branch to those rows. SnapRef does this with masked forward hooks.
   7. Not in SnapRef: per-box reading (Anima SnapRef Region, below). The image queries are grouped by the boxes
      they are in, and each group attends to the keys of its boxes' references only (one call per group; the
      same as a -inf mask on the other references' keys, which Comfy Kitchen computes about 3x slower).
@@ -172,6 +175,9 @@ def _compute_attention(self, q, k, v, transformer_options={}):
         return _read(self, q, k, v, transformer_options)
     # The other node split the batch into groups itself (Role Ref KV with "cond only": one call for the rows that
     # read its reference, one for the rest). Rows it gave extra keys are taken as the positive rows.
+    if isinstance(self.output_proj, _RowLora):
+        raise RuntimeError("SnapRef (kludge): two_characters does not work with a node that runs self-attention on a "
+                           "part of the batch (Anima Role Ref KV with cond only). Turn one of the two off.")
     positive = k.shape[1] > q.shape[1]
     if self._ksr_split and not positive:
         return _orig_compute_attention(self, q, k, v, transformer_options=transformer_options)
@@ -220,6 +226,7 @@ class _Adapter:
         tensors = load_file(path)
         with safe_open(path, "pt") as handle:
             md = handle.metadata() or {}
+        self.path = path
         self.meta = json.loads(md.get("snapref") or md.get("anima_ref_kv") or "{}")
         if self.meta.get("format") != "anima_ref_kv/1":
             raise ValueError(f"{path} is not a SnapRef (anima_ref_kv/1) weight file")
@@ -254,20 +261,32 @@ class _Adapter:
         modules = set(self.lora).union(*(b["modules"] for b in self.branches.values()))
         self.block_indices = {int(n.split(".")[1]) for n in modules if n.startswith("blocks.")}
 
+    @staticmethod
+    def row_mode(mode):
+        """The mode whose mode_embed row a reference is encoded with: its own, except char_duo (the char row)."""
+        return "char" if mode == "char_duo" else mode
+
     def branches_for(self, mode, label):
-        """The branches of this mode ([] for cs / char). cs and char never fail; any other mode must exist in the
-        file with its mode_embed row and a branch, and only reference-stream branches are supported here."""
+        """-> (reference-stream branches, target-stream branches) of this mode; ([], []) for cs / char, which never
+        fail. Any other mode must exist in the file with its mode_embed row and a branch. char_duo (Character with
+        two characters on) runs the branches of duo with the char row."""
         if mode in ("cs", "char"):
-            return []
-        active = [b for b in self.branches.values() if mode in b["modes"]]
-        if mode not in self.modes or self.mode_embed is None or self.mode_embed.shape[0] <= self.modes.index(mode) or not active:
+            return [], []
+        key, row = ("duo" if mode == "char_duo" else mode), self.row_mode(mode)
+        active = [b for b in self.branches.values() if key in b["modes"]]
+        if key not in self.modes or row not in self.modes or self.mode_embed is None \
+                or self.mode_embed.shape[0] <= self.modes.index(row) or not active:
+            if key == "duo":
+                raise ValueError(f"SnapRef (kludge): {label} has no two-character branch (its modes: "
+                                 f"{', '.join(self.modes)}). Turn two_characters off, or use weights that have one "
+                                 "(snapref_v3 or later).")
             raise ValueError(f"SnapRef (kludge): {label} has no '{mode}' mode (its modes: {', '.join(self.modes)}). "
                              "Style mode needs weights with a style branch, such as snapref_v2s_pre1.")
         for b in active:
-            if b["stream"] != "ref" or b["combine"] != "add":
+            if b["stream"] not in ("ref", "tgt") or b["combine"] != "add":
                 raise ValueError(f"SnapRef (kludge): {label} uses a {b['stream']}-stream / {b['combine']} branch in mode "
                                  f"'{mode}', which this node does not support. Use the SnapRef node for it.")
-        return active
+        return [b for b in active if b["stream"] == "ref"], [b for b in active if b["stream"] == "tgt"]
 
     @staticmethod
     def _restore(tensors, key):
@@ -323,6 +342,67 @@ def _lora_sets(ad, block_map, branches=()):
     return patches, ref_lora
 
 
+_TGT_LINEARS = ("q_proj", "k_proj", "v_proj", "output_proj")
+
+
+def _tgt_sets(branches, block_map, label):
+    """Target-stream branches -> {block index: {Linear name: (down, up)}} (float32, scale folded into up), or None.
+    Only the Linears of self-attention can carry one here (v3's duo_tgt has exactly these)."""
+    parts = {}
+    for b in branches:
+        for name, (down, up, scale) in b["modules"].items():
+            path = name.split(".")
+            if len(path) != 4 or path[0] != "blocks" or path[2] != "self_attn" or path[3] not in _TGT_LINEARS:
+                raise ValueError(f"SnapRef (kludge): {label} has a target branch on {name}, which this node does not "
+                                 "support. Use the SnapRef node for it.")
+            parts.setdefault(block_map[int(path[1])], {}).setdefault(path[3], []).append((down, up * scale))
+    return {i: {n: (torch.cat([d for d, _ in dus], dim=0), torch.cat([u for _, u in dus], dim=1)) for n, dus in per.items()}
+            for i, per in parts.items()} or None
+
+
+class _RowLora(torch.nn.Module):
+    """A Linear of the target self-attention plus a LoRA delta on the batch rows that read the reference. Stands in
+    for the Linear during a model call (_make_wrapper), so the model's own forward, another node's forward and a
+    compiled block all go through it. split / ref_last as on the attention (_read): 0 = every row."""
+
+    def __init__(self, inner, down, up):
+        super().__init__()
+        self.inner, self.down, self.up = inner, down, up
+        self.split, self.ref_last = 0, True
+
+    def forward(self, x):
+        out = self.inner(x)
+        n = self.split
+        down, up = self.down.to(x.dtype), self.up.to(x.dtype)
+        if n == 0:
+            return out + F.linear(F.linear(x, down), up)
+        if self.ref_last:
+            return torch.cat([out[:n], out[n:] + F.linear(F.linear(x[n:], down), up)], dim=0)
+        return torch.cat([out[:n] + F.linear(F.linear(x[:n], down), up), out[n:]], dim=0)
+
+
+_row_loras = {}   # (adapter path, model token, device, dtype) -> [per block {Linear name: _RowLora}]
+
+
+def _tgt_modules(ad, tgt, attns, dm, x):
+    """The _RowLora of every Linear with a target branch, built once per model and rebuilt for a Linear that another
+    node has replaced since."""
+    key = (ad.path, _model_token(dm), x.device, x.dtype)
+    per_block = _row_loras.get(key)
+    if per_block is None:
+        _row_loras.clear()
+        per_block = _row_loras[key] = [{} for _ in attns]
+    for i, attn in enumerate(attns):
+        for name, (down, up) in (tgt.get(i) or {}).items():
+            inner = getattr(attn, name)
+            if isinstance(inner, _RowLora):   # left behind by a call that could not restore it
+                inner = inner.inner
+            mod = per_block[i].get(name)
+            if mod is None or mod.inner is not inner:
+                per_block[i][name] = _RowLora(inner, down.to(x.device, x.dtype), up.to(x.device, x.dtype))
+    return per_block
+
+
 # ---------------------------------------------------------------------------------------------------
 # reference encoding
 
@@ -350,8 +430,9 @@ def _encode_reference(ad, dm, ref_lora, ref, context, target_hw, mode):
     rope = _rope(dm.pos_embedder, torch.full_like(hh, ad.ref_t).flatten(), hh.flatten(), ww.flatten())
     t_emb, adaln = dm.t_embedder[1](dm.t_embedder[0](torch.zeros(ref.shape[0], 1, device=ref.device)).to(x_emb.dtype))
     t_emb = dm.t_embedding_norm(t_emb)
-    if ad.mode_embed is not None and mode in ad.modes:
-        t_emb = t_emb + ad.mode_embed[ad.modes.index(mode)].to(t_emb)[None, None, :]
+    row = ad.row_mode(mode)
+    if ad.mode_embed is not None and row in ad.modes:
+        t_emb = t_emb + ad.mode_embed[ad.modes.index(row)].to(t_emb)[None, None, :]
     handles = []
     for name, (down, up) in ref_lora.items():
         if name.startswith("blocks."):
@@ -541,12 +622,12 @@ def _region_groups(region, slots, sizes, modes, lh, lw, th, tw, device):
     return full, lead
 
 
-def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond, uncond_bias, slots=None):
+def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond, uncond_bias, slots=None, tgt=None):
     """modes: the mode each reference is encoded in; ref_loras: {mode: reference-pass LoRA}.
     biases: logit bias per reference (strength + log weight). in_uncond: every row reads the reference.
     uncond_bias: None, or the extra bias with which the negative rows read it (fidelity < 1).
     slots: the picture input (1 = image, 2 = image_2, ...) of each reference, for Anima SnapRef Region; None after
-    stitching.
+    stitching. tgt: None, or the target-stream branch (_tgt_sets), on for the rows that read the reference.
     Style references come after the others when modes are mixed (apply), so a block before the style start reads a
     prefix of the keys."""
     if any(a == "style" and b != "style" for a, b in zip(modes, modes[1:])):
@@ -637,9 +718,18 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
                 attn._ksr_region = groups[0]
             attn._ksr_split, attn._ksr_ref_last, attn._ksr_state = split, ref_last, "read"
             attn._ksr_rows, attn._ksr_rowsel = x.shape[0], rowsel
+        swapped = []
         try:
+            if tgt is not None:   # after the reference pass: the reference stream never runs the target branch
+                for attn, per in zip(attns, _tgt_modules(ad, tgt, attns, dm, x)):
+                    for name, mod in per.items():
+                        mod.split, mod.ref_last = split, ref_last
+                        setattr(attn, name, mod)
+                        swapped.append((attn, name, mod.inner))
             return executor(x, timesteps, context, fps, padding_mask, **kwargs)
         finally:
+            for attn, name, inner in swapped:
+                setattr(attn, name, inner)
             for attn in attns:
                 attn._ksr_state = None
                 attn._ksr_k = attn._ksr_v = attn._ksr_bias = attn._ksr_region = None
@@ -658,6 +748,7 @@ def _on_detach(patcher, unpatch_all=True):
     # unpatch_all False = the loaded model is only handed to another clone (every sampling run); True = unloaded
     if unpatch_all:
         _cache.clear()
+        _row_loras.clear()
 
 
 def _run_outside(m):
@@ -685,6 +776,9 @@ def _adapter_files():
 MODES = {"Character & Style": "cs", "Character": "char", "Style": "style"}
 _MODE_KEYS = {**MODES, **{k: k for k in MODES.values()}, "same": "same"}
 _MODE_INPUTS = ("mode", "mode_2", "mode_3", "mode_4", "mode_5", "mode_6")
+# two_characters: the mode a character picture is read in (the SnapRef node's DUO_OF); a Style picture stays Style
+_DUO_OF = {"cs": "duo", "char": "char_duo"}
+_DUO_MAX = 2   # one picture per character; the branch was trained on two characters
 
 
 class KludgeAnimaSnapRef:
@@ -742,6 +836,14 @@ class KludgeAnimaSnapRef:
                 (f"weight_{i}", ("FLOAT", {"default": 1.0, "min": 0.0, "max": 2.0, "step": 0.05,
                                            "tooltip": f"How much image_{i} counts."})),
                 (f"mode_{i}", (["same", *MODES], {"tooltip": f"Experimental: the mode of image_{i}."})))},
+            # last on purpose: widget values are saved by position (web/snapref_modes.js)
+            "two_characters": ("BOOLEAN", {"default": False,
+                                           "tooltip": "On: every character picture is a DIFFERENT character, two at "
+                                                      "most, and they are kept apart without boxes (off: every "
+                                                      "picture is the same character). Write a people tag such as "
+                                                      "2girls and the scene. With one picture, the prompt describes "
+                                                      "the other character. Needs weights with a two-character "
+                                                      "branch (snapref_v3 or later). Style pictures are not counted."}),
         }}
 
     @classmethod
@@ -763,7 +865,8 @@ class KludgeAnimaSnapRef:
     def apply(self, model, clip, vae, image, adapter, mode, strength, fidelity, image_2=None, image_3=None,
               weight_1=1.0, weight_2=1.0, weight_3=1.0, multi_layout="separate", ref_megapixels=1.0, ref_caption="",
               ref_in_uncond=False, mode_2="same", mode_3="same", image_4=None, image_5=None, image_6=None,
-              weight_4=1.0, weight_5=1.0, weight_6=1.0, mode_4="same", mode_5="same", mode_6="same"):
+              weight_4=1.0, weight_5=1.0, weight_6=1.0, mode_4="same", mode_5="same", mode_6="same",
+              two_characters=False):
         mode, mode_2, mode_3, mode_4, mode_5, mode_6 = (_MODE_KEYS[m] for m in (mode, mode_2, mode_3, mode_4, mode_5, mode_6))
         path = folder_paths.get_full_path_or_raise("loras", adapter)
         if path not in _adapters:
@@ -778,6 +881,16 @@ class KludgeAnimaSnapRef:
                 if px is not None and w > 0]
         if not refs:
             raise ValueError("SnapRef (kludge): every reference has weight 0")
+        if two_characters:
+            refs = [(px, w, _DUO_OF.get(m, m), slot) for px, w, m, slot in refs]
+            count = sum(m in _DUO_OF.values() for _, _, m, _ in refs)
+            if count > _DUO_MAX:
+                raise ValueError(f"SnapRef (kludge): with two_characters on, give one picture per character, "
+                                 f"{_DUO_MAX} at most ({count} given). Several pictures of one character work only "
+                                 "with it off.")
+            if count and len(refs) > 1 and multi_layout == "stitch":
+                raise ValueError("SnapRef (kludge): two_characters reads one picture per character; set multi_layout "
+                                 "to separate")
         slots = True
         if len(refs) > 1 and multi_layout == "stitch":
             refs = [(_stitch([r[0] for r in refs]), 1.0, mode, 0)]
@@ -787,10 +900,15 @@ class KludgeAnimaSnapRef:
         slots = slots and [r[3] for r in refs]
         refs = [r[:3] for r in refs]
         modes = [m for _, _, m in refs]
-        # style needs a style branch: say so before any encoding. One reference-pass LoRA per mode in use
-        patches, ref_loras = {}, {}
+        # style needs a style branch: say so before any encoding,
+        # and the two-character modes their branches. One reference-pass LoRA per mode in use; target-stream
+        # branches (two characters) go to the rows that read the reference
+        patches, ref_loras, tgt_branches = {}, {}, {}
         for m in dict.fromkeys(modes):
-            patches, ref_loras[m] = _lora_sets(ad, block_map, ad.branches_for(m, adapter))
+            ref_branches, tgt = ad.branches_for(m, adapter)
+            patches, ref_loras[m] = _lora_sets(ad, block_map, ref_branches)
+            tgt_branches.update({id(b): b for b in tgt})
+        tgt = _tgt_sets(list(tgt_branches.values()), block_map, adapter)
         latents, sizes = zip(*(_encode_image(model, vae, px, ref_megapixels) for px, _, _ in refs))
         biases = [float(strength) + math.log(w) for _, w, _ in refs]
         uncond_bias = None if fidelity >= 1.0 or ref_in_uncond else math.log(max(1.0 - float(fidelity), 1e-6))
@@ -804,7 +922,7 @@ class KludgeAnimaSnapRef:
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.APPLY_MODEL, KEY, _apply_model_wrapper)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.DIFFUSION_MODEL, KEY,
                                _make_wrapper(ad, ref_loras, list(latents), cond, modes, biases, ref_in_uncond, uncond_bias,
-                                             slots))
+                                             slots, tgt))
         _run_outside(m)
         m.add_wrapper_with_key(comfy.patcher_extension.WrappersMP.OUTER_SAMPLE, KEY, _outer_sample_wrapper)
         m.add_callback_with_key(comfy.patcher_extension.CallbacksMP.ON_DETACH, KEY, _on_detach)

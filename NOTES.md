@@ -199,6 +199,31 @@ MiniMax H3 (2026-11-18):
   values by name (the old code's results above equal them): 0.1.0, 0.1.2, 0.1.9, ccc20fb, current, 0.1.9 and
   current with a linked strength, the two workflows in real use: 9 of 9 as expected, save and reopen moved nothing, no
   unknown-layout warning; API graphs bit-identical again.
+- 2026-12-12, SnapRef v3 and `two_characters`. v3 (`snapref_v3.safetensors`, SnapRef node a8e5b05) retrains the
+  main adapter, keeps the style branch and adds the mode `duo` with two branches: `duo_ref` (reference stream) and
+  `duo_tgt` (target stream, rank 64 on self-attention q/k/v/output_proj, only on rows that read the reference).
+  The one-character modes of v3 loaded without a change; the target branch needed the `_RowLora` swap
+  (MAINTENANCE). `two_characters` was added as the last widget.
+  Same computation (ComfyUI 0.47.0, bf16 weights, pytorch attention, `--fp32-unet`, 832², 30 steps, 2 seeds, two
+  GPT-made character pictures and a comic style picture), PSNR against the SnapRef node:
+  Character & Style 48.8 / 50.9, Style 40.6 / 40.8, two pictures with the check off 40.7 / 45.8, two characters
+  48.0 / 48.2, Character + two characters 28.0 / 46.9 (the 28 dB pair is the same picture with the end of a braid
+  moved), one picture + two characters 48.8 / 46.3, two characters + ref_in_uncond 42.7 / 42.4, two characters +
+  style picture (their Mix node) 44.8 / 50.2. Check on against off: 10.3–10.5 dB in both nodes.
+  Default setup (2B int8 convrot, Block Compile, CK, 1216×832, two 1 MP pictures, after a warm-up): no reference
+  6.34 s, two pictures with the check off 8.50 s, two characters 9.05 s (6 seeds, 8.65–9.43), Character + two
+  characters 9.08 s, one picture + two characters 8.28 s, two characters + style picture 9.36 s. No
+  `recompile_limit`. Pictures: with the check off the two blend in 4 of 4 (both pink-haired witches); with it on
+  8 of 8 have both heads right and the witch's outfit right; the other girl's jacket (white with orange sleeves
+  in her picture) keeps its shape but comes out orange, blue or black in 7 of 8. Character + two characters 3 of 3
+  apart; one picture + a boy described in the prompt 3 of 3; two characters + comic style picture: style clear in
+  3 of 3, the witch's hat on both in 1 of 3.
+  Sequences: two characters after runs without a reference and with the check off, against a fresh server that
+  starts with it: bit-identical (4 of 4, inductor disk caches off). Without Block Compile the same prompts are
+  17–22 dB from the compiled ones (two pictures with the check off: 19.5 dB, the same gap).
+  v2s weights: Character & Style, Style, two pictures, no reference: bit-identical to 0.2.1 (5 of 5).
+  Not tested: the FP8 file, 2.9B, Anima SnapRef Region or Role Ref KV with the check on, opening older workflows
+  in the frontend after the new widget (it is last, which `web/snapref_modes.js` treats as the current order).
 
 ## Anima SnapRef Region
 
