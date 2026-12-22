@@ -163,6 +163,12 @@ class _Adapter:
                                "https://github.com/joykst96/comfyui-kludge/blob/main/MAINTENANCE.md")
         if m.get("wiring") != "TA":
             raise RuntimeError(f"{self.name} uses the wiring {m.get('wiring')!r}; this node reads TA adapters only.")
+        # v4 keeps the format string, but its top-level tensors are the style branch: read the old way it would
+        # give a style reference without a word.
+        if any(key in m for key in ("modes", "multi", "character_rank")):
+            raise RuntimeError(f"{self.name} has separate character and style branches (SnapRef Moss v4 or later), which "
+                               "this deprecated node does not read. Use the SnapRef Moss node of "
+                               "https://github.com/ArcAnima/SnapRef, or pick snapref_moss_v1_pre1 here.")
         for key in ("layers", "rank", "alpha", "dim", "heads"):
             if key not in m:
                 raise RuntimeError(f"{self.name}: the description has no '{key}'")
@@ -1052,7 +1058,9 @@ class KludgeSnapRefMoss:
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "apply"
     CATEGORY = "kludge"
-    DESCRIPTION = ("Character reference for MOSS-Image with a SnapRef Moss adapter: one to four pictures of one "
+    DEPRECATED = True
+    DESCRIPTION = ("Deprecated: use the SnapRef Moss node of github.com/ArcAnima/SnapRef (v4). Reads PRE1 adapters only. "
+                   "Character reference for MOSS-Image with a SnapRef Moss adapter: one to four pictures of one "
                    "character, the scene in the prompt. For several characters use SnapRef Moss Region.")
 
     def apply(self, model, vae, adapter, image_1, strength, fidelity, background, **kw):
@@ -1117,7 +1125,9 @@ class KludgeSnapRefMossRegion:
     RETURN_TYPES = ("MODEL",)
     FUNCTION = "apply"
     CATEGORY = "kludge"
-    DESCRIPTION = ("SnapRef Moss with one character per layout box (Create Bounding Boxes -> MOSS-Image Layout Prompt): "
+    DEPRECATED = True
+    DESCRIPTION = ("Deprecated: use the SnapRef Moss node of github.com/ArcAnima/SnapRef (v4) with Separate characters. "
+                   "Reads PRE1 adapters only. SnapRef Moss with one character per layout box (Create Bounding Boxes -> MOSS-Image Layout Prompt): "
                    "each picture is read only inside its box, so different characters do not blend.")
 
     def apply(self, model, vae, adapter, bboxes, width, height, image_1, box_1, strength, fidelity, grow, feather,

@@ -88,6 +88,11 @@ no node. At CFG above 1 it costs about 27% more time.
 
 ## MOSS-Image
 
+**SnapRef Moss and SnapRef Moss Region below are deprecated.** Use the SnapRef Moss node of
+[ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef): with its v4 adapter it also keeps several characters apart
+(turn on Separate characters and give each person a sentence in the prompt). These two stay for saved workflows and
+read `snapref_moss_v1_pre1` only; they refuse v4.
+
 **SnapRef Moss** (`KludgeSnapRefMoss`) — character reference with the
 [SnapRef Moss](https://github.com/ArcAnima/SnapRef) adapter (`snapref_moss_v1_pre1` in `models/snapref_moss`); the
 SnapRef Moss pack itself is not needed. One to four pictures of one character; write only the scene in the prompt.

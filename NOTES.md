@@ -368,6 +368,31 @@ unless said otherwise.
   the image; it cost likeness (jacket, belt, pouch dropped) when the background was over 60% of the picture, and
   three times the K/V memory.
 
+### Deprecated for the SnapRef Moss pack's own node, v4 (2026-12-23)
+
+SnapRef 638e888 (node 4.0.1), adapter snapref_moss_v4 (FP32), ComfyUI 0.49.0, comfy-kitchen 0.2.44, Base int8 convrot,
+w4a8 TE, 28 steps, CFG 4, euler / simple, SLG 22, CK attention. v4 character weights were given to the kludge nodes
+as a file in PRE1's layout made from the character branch.
+
+- Same numbers: the pack's node against `attention` pytorch, one picture, PRE1 and v4 character: bit-identical. The
+  pack's node after a `/free`: bit-identical to its first run. With Spectrum, SFT and a fine-tune: runs, characters right.
+- One character: v4 Character and PRE1 are about equally close to the picture.
+- Several characters, one sentence per person in the prompt, no boxes: Separate characters kept hair, eyes, clothes and
+  the asked-for place for two (5 of 5 images), three (3 of 3) and four (2 of 2); one accessory leaked once.
+  With the scene only, a white cardigan turned dark in 3 of 3 and accessories leaked between three people;
+  Region kept these. Region was worse for two people hugging (pins, ties and ribbons mixed).
+- Fresh server per case, seeds 2-4, seconds per image, pack's node / kludge `attention` model (no reference 12.55):
+
+  | Case | pack | kludge |
+  |---|---|---|
+  | one picture | 14.34 | 13.61 |
+  | two pictures, fidelity 0.75 | 20.96 | 15.57 |
+  | two characters (Separate characters / Region) | 15.71 | 13.83 |
+  | three characters, 1536x1024 | 26.66 | 22.81 |
+
+  Peak GPU memory within 0.4 GB of each other.
+- Given up: the int8 read (the times above) and placing a character by box without describing it.
+
 ## NegPip
 
 - The negative's `</s>`, flipped, washes the whole picture out (soft, painterly, faded) in every way of joining

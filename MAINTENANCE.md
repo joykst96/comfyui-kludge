@@ -391,13 +391,17 @@ pack's modules at run time (`snapref_moss_region.py`, last in commit 5389620).
     attention the server was started with; the additive key bias (`weight_n`) goes in as `mask`.
   - `ModelPatcher.wrappers` (DIFFUSION_MODEL, kept outermost), `model.current_weight_patches_uuid` (cache key: a
     LoRA changes it), `model_management.unload_all_models` / forced `soft_empty_cache` (wrapped to drop the K/V).
+- Deprecated 2026-12-23 (`DEPRECATED = True` on both classes) in favor of the pack's own node with v4. Kept for saved
+  workflows with PRE1; fix what breaks them, add nothing. Why, and what the pack's node does not do: NOTES.md.
 - Breaks silently:
   - `_read_forward` and `_encode_forward` repeat `Block.forward` operation by operation. If core changes the block
     (another operation, another order, another activation fold), these still run and give pictures from a block
     that is no longer the model's. The strength 1e-6 check below catches it for `_read_forward`; for
     `_encode_forward` only the comparison with the SnapRef Moss node does.
   - A new adapter format is refused by name (`FORMATS`, wiring, targets), but new weights with the same format and
-    another meaning (another reference size, another read) would be read the old way.
+    another meaning (another reference size, another read) would be read the old way. v4 is such a file (same
+    format string, the style branch at the top level); `_Adapter` refuses it by `modes` / `multi` /
+    `character_rank` in the description.
 - Rules:
   - `attention` pytorch must stay the same numbers as the SnapRef Moss node: it is the only comparison with a
     reference implementation. Changes that alter numbers go into the model-attention path only.
@@ -418,7 +422,7 @@ pack's modules at run time (`snapref_moss_region.py`, last in commit 5389620).
     UI showed a one-box editor and the graph would not run.
 - Not ported from the pack: isnetis background removal (onnxruntime), the picture picker node. A picture without
   a mask is read whole.
-- Retire: when core or the SnapRef Moss pack reads per box and through the model's attention.
+- Retire: remove both nodes when a core change breaks them, or when no saved workflow uses them any more.
 - Untested: SFT and its distilled versions, batch sizes above 1, cond and uncond in one batch (prompts of equal
   token length), a model file without `comfy_attention.config` (there `attention` model should be the server's
   attention function).
