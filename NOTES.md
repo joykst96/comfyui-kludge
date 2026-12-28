@@ -3,6 +3,22 @@
 Measurements, test records, past bugs and approaches that were tried and dropped, per node. What to check after an
 update is in [MAINTENANCE.md](MAINTENANCE.md).
 
+## Block Compile
+
+LLLite ignored after a run without it (found 2026-12-28, fixed 2026-12-29; ComfyUI 0.49.0, torch 2.14.1+cu130):
+
+- The guard filter dropped every guard on `transformer_options`, also "`patches` is not in it". Blocks compiled
+  without LLLite were reused with LLLite on: no compile, picture bit-identical to the one without LLLite, whatever
+  the strength or the control picture. LLLite first, or LLLite in front of this node, worked.
+- Keeping only the check on the `patches` key would not cover NegPip: it is a patch too, so the key is already there
+  when LLLite is added. The filter now also keeps which patches there are and the length of each list.
+- Mixed sequences on one server (2B int8 convrot, 512x768, er_sde 16 steps, CFG 4.5; Spectrum, SnapRef v3, NegPip, one
+  and two LLLites; 21 pictures): before, 10 of 10 pictures with LLLite ignored it; after, 21 of 21 are nearest to
+  their own uncompiled picture (17.6-28.6 dB). The 11 without LLLite are bit-identical to before, with as many
+  compiles.
+- With LLLite the blocks break into many pieces: the first LLLite run compiles about 100 of them (12-25 s more) and
+  logs `recompile_limit`; those pieces run uncompiled, so LLLite runs are correct but gain little from this node.
+
 ## 2.9B LoRA Remap
 
 LLLite on 2.9B (2026-12-08, ComfyUI 0.45.0, 3D pose outline LLLite `anima_3dpose_outline_7000`, strength 1, int8

@@ -18,9 +18,20 @@ from comfy_api.torch_helpers import set_torch_compile_wrapper
 logger = logging.getLogger(__name__)
 
 
+# Guards on which keys a dict has and how long a list is. They read no values, so a new step does not fail them.
+_STRUCTURE_GUARDS = ("DICT_CONTAINS", "DICT_NOT_CONTAINS", "SEQUENCE_LENGTH")
+
+
 def _skip_transformer_options_guards(guard_entries):
-    # transformer_options is a fresh dict every step; guarding on it would recompile every block each step
-    return [("transformer_options" not in entry.name) for entry in guard_entries]
+    # transformer_options is a fresh dict every step; guarding on its values would recompile every block each step.
+    # Which patches it holds must stay guarded: a block compiled without a patch (LLLite) has no call to it and
+    # would go on ignoring one that is added later, with no error.
+    def keep(entry):
+        if "transformer_options" not in entry.name:
+            return True
+        return entry.guard_type in _STRUCTURE_GUARDS and (
+            entry.name == "transformer_options" or entry.name.startswith("transformer_options['patches']"))
+    return [keep(entry) for entry in guard_entries]
 
 
 class KludgeAnimaBlockCompile:

@@ -24,6 +24,7 @@ Recheck a node after updating anything in its row.
 | Korean translations (`locales/ko`) | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-06 |
 | Block Compile, INT8 Quantize (convrot), Spectrum (Anima 2B, with and without a LoRA) | ComfyUI 0.47.0, comfy-kitchen 0.2.42, torch 2.14.1+cu130; images bit-identical to 0.45.0, same speed and peak memory | 2026-12-09 |
 | Pose Editor, 3D Pose Editor, Bounding Box Editor (classic canvas), Korean translations | ComfyUI 0.47.0, frontend 1.59.15 | 2026-12-09 |
+| Block Compile with LLLite, Spectrum, SnapRef and NegPip switched on and off | ComfyUI 0.49.0, comfy-kitchen 0.2.44, torch 2.14.1+cu130 | 2026-12-29 |
 
 ## Testing in general
 
@@ -49,7 +50,13 @@ Recheck a node after updating anything in its row.
 ## Block Compile
 
 - Relies on: `comfy.ldm.modules.attention.attention_comfy_kitchen_int8`, its `__wrapped__` and
-  `container_function`, the module-level `optimized_attention`.
+  `container_function`, the module-level `optimized_attention`; torch's `guard_filter_fn` entries: `name` written as
+  `transformer_options['patches'][...]`, `guard_type` `DICT_CONTAINS`, `DICT_NOT_CONTAINS`, `SEQUENCE_LENGTH`.
+- Breaks silently: if torch renames those guard types or writes the names differently, the filter drops the checks on
+  `transformer_options["patches"]` again, and a patch switched on after a run without it (LLLite) is ignored with no
+  error.
+- Rule: keep the guards on which patches there are and how many, drop the ones on values. Values change every step
+  or with every setting: guarding them recompiles until `recompile_limit`, then the blocks run uncompiled.
 - Steps off ComfyUI's direction: it turns off dynamic VRAM (as core TorchCompileModel does), while ComfyUI's own
   speed path under dynamic VRAM is the block CUDA graphs in `comfy/model_prefetch.py`. The CK routing bypasses the
   `AttentionTensorContainer` path (which frees q/k/v right after quantizing; here they live a bit longer).
@@ -57,6 +64,10 @@ Recheck a node after updating anything in its row.
   block; ComfyUI offers compile with dynamic VRAM on → follow it instead of `disable_dynamic=True`.
 - Check: CK + this node compiles without "Cannot access data pointer of Tensor", and its uncompiled output is
   bit-identical to plain CK.
+- Check (patches), one server, against the same steps without this node: Spectrum, + LLLite, LLLite at another
+  strength, without it, the same with SnapRef; NegPip, NegPip + LLLite, LLLite, two LLLites, neither. Every picture
+  is nearest to its own uncompiled one. Without LLLite the pictures are bit-identical to before a change here, with
+  the same number of compiles.
 
 ## 2.9B LoRA Remap
 
