@@ -742,3 +742,8 @@ comfy-cli through uvx, `node validate` and `node pack`:
   dot-form `.bind(`/`.connect(`/`.send(` outside docs; validate passed; ruff E701/E702/E703 clean;
   `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.47.0. Three workflows saved with older widget orders were
   opened in the frontend (1.59.15) and run with v3 weights: values in place, `two_characters` off.
+- 2026-12-29, 0.3.1 (Block Compile no longer ignores an LLLite switched on after a run without one, which 0.3.0 and
+  older do; Anima SnapRef needs less GPU memory; SnapRef Moss and SnapRef Moss Region marked deprecated, SnapRef Moss
+  v4 files refused). Pictures without LLLite are unchanged. 31 files, the same list as 0.3.0. Before the version
+  commit: no dot-form `.bind(`/`.connect(`/`.send(` in the unpacked `node.zip`; validate passed; ruff E701/E702/E703
+  clean; `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.49.0.
