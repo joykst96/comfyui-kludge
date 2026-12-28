@@ -73,7 +73,8 @@ SnapRef node, but fast on int8 and works with Block Compile (2B int8: 7.0 s agai
 - Works on the same model as [Anima Role Ref KV](https://huggingface.co/AnticPan/Anima-Role-Ref-KV) (in either
   order): SnapRef for the character, Role Ref KV with only a `pose_image` for the pose.
 - `strength` below 0 or `fidelity` below 1 lets the prompt change the outfit.
-- About 0.9 GB per 1 MP picture; from five pictures on lower `ref_megapixels`.
+- About 0.9 GB per 1 MP picture (0.6 GB for a Style picture next to a character); from five pictures on lower
+  `ref_megapixels`.
 
 **Anima SnapRef Region** (`KludgeAnimaSnapRefRegion`) — one box per Anima SnapRef picture, so two characters don't
 blend: each picture is read only inside its box, and outside every box only the pictures left at 0. Draw the boxes with Bounding

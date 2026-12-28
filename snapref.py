@@ -16,7 +16,7 @@ _outer_sample_wrapper), the weight file list (_adapter_files), the node inputs, 
 strength / weights / fidelity, the mode labels (simple.py MODES), the two-character modes (duo, char_duo:
 DUO_OF, row_mode, check_duo; here _DUO_OF, _Adapter.row_mode), and from its Mix (mix_rules.py) the
 depth from which a style picture mixed with other modes is read (STYLE_FROM, first_block; here
-_STYLE_FROM, _style_start). Here style references are put last and early blocks read a prefix of the
+_STYLE_FROM, _style_start) and keeping its keys/values from that depth on only (record_from; here start). Here style references are put last and early blocks read a prefix of the
 keys; Mix leaves them out of the attention call.
 Changed here: how the model is patched and how the target forward runs.
 
@@ -419,8 +419,9 @@ def _rope(pe, t, h, w):
 
 
 @torch.no_grad()
-def _encode_reference(ad, dm, ref_lora, ref, context, target_hw, mode):
-    """Per-block (k, v) of one reference latent: sigma 0, RoPE frame ref_t centred on the target."""
+def _encode_reference(ad, dm, ref_lora, ref, context, target_hw, mode, start=0):
+    """Per-block (k, v) of one reference latent: sigma 0, RoPE frame ref_t centred on the target. None for the blocks
+    before start, which never read this reference (_style_start): 10 of 28 blocks of a mixed style picture."""
     blocks = [getattr(b, "_orig_mod", b) for b in dm.blocks]   # never the compiled ones
     x_emb, _, _ = dm.prepare_embedded_sequence(ref, fps=None, padding_mask=None)
     _, _, hp, wp, _ = x_emb.shape
@@ -440,10 +441,11 @@ def _encode_reference(ad, dm, ref_lora, ref, context, target_hw, mode):
             module = blocks[int(index)].get_submodule(suffix)
         else:
             module = dm.get_submodule(name)
-        down, up = down.to(ref.device, x_emb.dtype), up.to(ref.device, x_emb.dtype)
 
-        def hook(mod, args, out, _down=down, _up=up):
-            return out + F.linear(F.linear(args[0], _down), _up)
+        # on the GPU only for its own Linear (called once per reference): all of them together are 0.4-0.5 GB, on top
+        # of the keys/values at the end of the pass
+        def hook(mod, args, out, _down=down, _up=up, _to=(ref.device, x_emb.dtype)):
+            return out + F.linear(F.linear(args[0], _down.to(*_to)), _up.to(*_to))
         handles.append(module.register_forward_hook(hook))
     attns = [b.self_attn for b in blocks]
     for attn in attns:
@@ -451,9 +453,11 @@ def _encode_reference(ad, dm, ref_lora, ref, context, target_hw, mode):
     try:
         # fp32 residual stream under fp16 compute, as the model's own forward does
         x = x_emb.float() if x_emb.dtype == torch.float16 else x_emb
-        for block in blocks:
+        for i, block in enumerate(blocks):
             x = block(x, t_emb, context, rope_emb_L_1_1_D=rope.unsqueeze(1).unsqueeze(0), adaln_lora_B_T_3D=adaln,
                       extra_per_block_pos_emb=None, transformer_options={})
+            if i < start:
+                attns[i]._ksr_rec = None
         return [attn._ksr_rec for attn in attns]
     finally:
         for attn in attns:
@@ -513,13 +517,14 @@ class _RefSet:
 
 
 def _concat_kv(records):
-    """[reference][block] (k, v) -> [block] (k, v). Frees the parts of each block once they are joined, so the
-    peak is one block above the total instead of twice the total."""
+    """[reference][block] (k, v) or None (a reference this block does not read) -> [block] (k, v). Frees the parts of
+    each block once they are joined, so the peak is one block above the total instead of twice the total."""
     if len(records) == 1:
         return records[0]
     out = []
     for i in range(len(records[0])):
-        out.append(tuple(torch.cat([r[i][j] for r in records], dim=1) for j in (0, 1)))
+        parts = [r[i] for r in records if r[i] is not None]
+        out.append(parts[0] if len(parts) == 1 else tuple(torch.cat([p[j] for p in parts], dim=1) for j in (0, 1)))
         for r in records:
             r[i] = None
     return out
@@ -628,8 +633,8 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
     uncond_bias: None, or the extra bias with which the negative rows read it (fidelity < 1).
     slots: the picture input (1 = image, 2 = image_2, ...) of each reference, for Anima SnapRef Region; None after
     stitching. tgt: None, or the target-stream branch (_tgt_sets), on for the rows that read the reference.
-    Style references come after the others when modes are mixed (apply), so a block before the style start reads a
-    prefix of the keys."""
+    Style references come after the others when modes are mixed (apply), so a block before the style start reads (and
+    keeps) a prefix of the keys."""
     if any(a == "style" and b != "style" for a, b in zip(modes, modes[1:])):
         raise RuntimeError("SnapRef (kludge): style references must come last when modes are mixed")
     digest = _digest(ref_latents, ref_cond, "|".join(modes))
@@ -656,12 +661,13 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
             ctx = dm.preprocess_text_embeds(cross.to(x.device, x.dtype),
                                             None if ids is None else ids.unsqueeze(0).to(x.device),
                                             None if weights is None else weights.unsqueeze(0).unsqueeze(-1).to(x.device, x.dtype))
-            records = [_encode_reference(ad, dm, ref_loras[mode], lat.to(x.device, x.dtype), ctx, tuple(x.shape[-2:]), mode)
+            start = _style_start(modes, len(dm.blocks))
+            records = [_encode_reference(ad, dm, ref_loras[mode], lat.to(x.device, x.dtype), ctx, tuple(x.shape[-2:]), mode,
+                                         start if mode == "style" else 0)
                        for lat, mode in zip(ref_latents, modes)]
-            sizes = [r[0][0].shape[1] for r in records]
+            sizes = [r[-1][0].shape[1] for r in records]   # the last block reads every reference
             refs = _cache[key] = _RefSet(_concat_kv(records), sizes)
             del records
-            start = _style_start(modes, len(dm.blocks))
             logger.info("KludgeAnimaSnapRef: encoded %d reference(s), %d tokens%s", len(sizes), sum(sizes),
                         f", style read from block {start}" if start else "")
         elif next(reversed(_cache)) != key:
@@ -709,8 +715,8 @@ def _make_wrapper(ad, ref_loras, ref_latents, ref_cond, modes, biases, in_uncond
                 region_cache[rkey] = _region_groups(region, slots, sizes, modes, lh, lw, th, tw, x.device)
             groups = region_cache[rkey]
         for i, (attn, (k_r, v_r)) in enumerate(zip(attns, kv)):
-            if i < start:   # before the style start: the leading (non-style) references only
-                attn._ksr_k, attn._ksr_v = k_r[:, :lead], v_r[:, :lead]
+            if i < start:   # before the style start: only the leading (non-style) references are kept
+                attn._ksr_k, attn._ksr_v = k_r, v_r
                 attn._ksr_bias = None if bias is None else bias[..., :lead]
                 attn._ksr_region = groups[1]
             else:

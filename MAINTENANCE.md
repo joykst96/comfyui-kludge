@@ -15,6 +15,7 @@ Recheck a node after updating anything in its row.
 | Spectrum on MOSS-Image, MiniMax H3 | ComfyUI 0.45.0, comfy-kitchen 0.2.41 | 2026-11-18 |
 | Guider Track Model | ComfyUI 0.45.0, comfy-aimdo 0.6.0 | 2026-11-18 |
 | SnapRef | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; SnapRef node 87bdacd (v2a), 39e6b32 (v2s PRE1), reference cache as in 68f635b | 2026-11-20 … 12-01 |
+| SnapRef, Anima SnapRef Region: keys/values and reference LoRA memory | ComfyUI 0.49.0, comfy-kitchen 0.2.44, torch 2.14.1+cu130; SnapRef node faabbf7 (read, not compared) | 2026-12-29 |
 | Anima SnapRef Region | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130; Anima Role Ref KV 3.2.3 (v3.1 weights) | 2026-12-08 |
 | NegPip | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 | 2026-11-29 |
 | Pose Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-04 |
@@ -275,13 +276,17 @@ A second runtime for SnapRef weights (`anima_ref_kv/1`). It must stay equivalent
       If core sorts or prioritises wrappers, the reference pass can run with Role Ref KV active: its extra keys hit
       the record check (error), but its LoRA hooks alone would change the reference without one.
     - Role Ref KV renaming its wrapper key (`_RUN_INSIDE`): the same as above when it comes earlier in the chain.
+- The reference-pass LoRA stays on the CPU; each hook moves its own pair to the GPU for the one call and lets it go.
+  Moving all pairs up front costs 0.4–0.5 GB on top of the finished keys/values (first step only) and is not faster.
 - The target LoRA patches share one `loaded_keys` set so 2.9B LoRA Remap sees one LoRA reaching block 39 and
   leaves it alone.
 - Mixed modes (`mode_2` …): each reference is encoded with its own mode's reference-pass LoRA and the keys/values
   are concatenated. `same` must not change the computation. Since 2026-12-08 they follow the SnapRef node's Mix
   (`mix.py`, `mix_rules.py`): when style is mixed with another mode, style pictures are read only from
   `_STYLE_FROM` (= its `STYLE_FROM`, 10/28) of the depth on. Style references are sorted last so a block before
-  that reads a prefix of the keys (a view, no copy); `_make_wrapper` refuses another order. One mode alone reads in
+  that reads a prefix of the keys, and only that prefix is kept: `_encode_reference(start=)` drops the style
+  picture's keys/values of the earlier blocks as it goes (0.3 GB per 1 MP on 2B). So the K/V of early blocks have
+  fewer tokens than `sizes` adds up to; token counts come from the last block. `_make_wrapper` refuses another order. One mode alone reads in
   every block (the single-mode node). If Mix changes its rule (`STYLE_FROM`, `first_block`, which pictures it
   covers) or SnapRef ships a trained combination, follow that. Check: char + style against `SnapRefSimple` mode Mix
   (`mix_roles` "char,style"), bf16 weights, pytorch attention, `--fp32-unet`: 44–50 dB (the old all-blocks read:

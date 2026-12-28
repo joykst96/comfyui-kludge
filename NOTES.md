@@ -240,6 +240,25 @@ MiniMax H3 (2026-11-18):
   v2s weights: Character & Style, Style, two pictures, no reference: bit-identical to 0.2.1 (5 of 5).
   Not tested: the FP8 file, 2.9B, Anima SnapRef Region or Role Ref KV with the check on, opening older workflows
   in the frontend after the new widget (it is last, which `web/snapref_modes.js` treats as the current order).
+- 2026-12-29, less GPU memory. The SnapRef node's f037568 (in faabbf7) frees its reference LoRA copies after encoding
+  (already so here), stores a mixed style picture only from the block that reads it on (taken over), avoids per-row
+  copies of the reference in its fidelity path (not applicable: Comfy Kitchen needs one key tensor per call here) and
+  frees other models before encoding (not taken over). Added here: the reference LoRA goes to the GPU one Linear at a
+  time.
+  Allocated during sampling, 1024², 2B int8 convrot + Spectrum + Block Compile, old → new, MB (first step with a new
+  reference / later steps): Character + Style 4,753 → 3,956 / 4,788 → 4,471; Character & Style 3,714 → 3,387 /
+  3,901 → 3,901; two characters + Style 5,641 → 4,995 / 5,762 → 5,445; two characters 4,811 → 4,362 / unchanged.
+  2.9B (no compile) Character + Style 3,370 → 2,524 / 3,482 → 3,038. One reference without a style picture gains only
+  in the first step, which is not that run's peak on int8.
+  Speed, fresh servers in the order old, new, new, old, 3 seeds each: Character + Style 4.85 → 4.74 s, Character &
+  Style 4.49 → 4.45 s; first picture with a new reference 7.99 / 8.35 → 8.25 / 7.86 s and 6.59 / 6.81 → 6.59 / 6.61 s.
+  Pictures bit-identical: bf16 5 of 5, 2.9B 4 of 4 (both without compile), Block Compile with the disk caches off 13
+  of 14 in one mixed sequence (modes, fidelity, weights, strength, boxes, two characters, another size, ref_in_uncond,
+  no reference). The other one (boxes, eighth variant in the session) hit `recompile_limit` in the old code only and
+  ran uncompiled there; on fresh servers that start with it 3 of 3 are identical. With the disk caches on 7 of 14
+  differ (16–23 dB): the cache history, see "Testing in general" in MAINTENANCE.
+  With Role Ref KV (pose, cond only, no compile), alone and after it on one server: 5 of 5 bit-identical.
+  Not tested: SPEED, the FP8 file.
 
 ## Anima SnapRef Region
 
