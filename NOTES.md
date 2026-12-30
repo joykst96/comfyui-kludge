@@ -113,9 +113,9 @@ MiniMax H3 (2026-11-18):
 - Measured on MiniMax H3 (20 GB model, 16 GB VRAM, 40 GB RAM), three runs in a row with decode: 1.30 / 2.94 / 3.73 s
   per step without the node, 1.30 / 1.30 / 1.30 with it.
 
-## VAE Low Memory Decode
+## VAE Low Memory
 
-Measured 2026-12-30 (RTX 5070 Ti 16 GB, ComfyUI 0.49.0, torch 2.14.1+cu130, bf16), fresh server per setting, latents
+Decode, measured 2026-12-30 (RTX 5070 Ti 16 GB, ComfyUI 0.49.0, torch 2.14.1+cu130, bf16), fresh server per setting, latents
 encoded from three real pictures, first picture left out. Peak = allocated memory during VAE Decode, weights streamed
 by dynamic VRAM not included.
 
@@ -138,8 +138,26 @@ by dynamic VRAM not included.
 - 832x1216-sized single pictures gain nothing in speed; the node is for high resolutions and tight VRAM.
 - The idea of fusing the convolution, norm and SiLU into single GPU kernels (raspie10032/ComfyUI_RS_Fast_VAE, GPL-3.0,
   read but not copied) halves peak and time, but its kernels are tied to GPU model, library versions and sizes.
-- Not done: encoding (3.9 GB at 2048², 8.7 GB at 3072²), which could be banded the same way, and VAEs with GroupNorm
-  (SD, SDXL, Flux), whose norm needs statistics over the whole picture.
+- Not done: VAEs with GroupNorm (SD, SDXL, Flux), whose norm needs statistics over the whole picture.
+
+Encode, added the same day, same setup (peak during VAE Encode, MiB):
+
+| Size | Stock | band_height 512 | 256 (default) | 128 |
+|---|---|---|---|---|
+| 832x1216 | 129 ms, 932 | 126 ms, 456 | 120 ms, 261 | 128 ms, 164 |
+| 1024² | 137 ms, 966 | 125 ms, 525 | 127 ms, 318 | 136 ms, 198 |
+| 2048² | 611 ms, 3,864 | 575 ms, 1,151 | 588 ms, 671 | 633 ms, 552 |
+| 3072² | 1.87 s, 8,694 | 1.76 s, 1,781 | 1.81 s, 1,242 | 1.92 s, 1,242 |
+| 4096² | 7.5-8.2 s, 15,456 | 4.45 s, 2,446 | 4.53 s, 2,208 | 4.69 s, 2,208 |
+
+- Latents (standard deviation 1.3) are 0.002-0.003 rms from stock, or identical (512 at 3072²). Against fp32, stock and
+  banded are equally far (0.0071-0.0083 rms). Rows at band edges differ no more than other rows. In fp32 on the CPU
+  the difference is 3e-6.
+- Where the bands end was picked by counting live tensors: after the second downsampling the whole-picture part is
+  larger (3072²: 1.8 GB against 1.0), banding the last 1/8-size blocks too costs +34% work instead of +14% for nothing.
+- Encode and decode both through the node: 55 dB from stock both ways, pictures through stock nodes before and after
+  bit-identical, 5 frames bit-identical.
+- First committed as VAE Low Memory Decode (`KludgeVAEBandedDecode`), renamed before any release.
 
 ## SnapRef
 

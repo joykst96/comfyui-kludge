@@ -156,11 +156,11 @@ follows `pose3d_in`, the input's own size is used). The LLLite follows depth onl
 SamplerCustomAdvanced when the model is larger than VRAM: without it re-runs can get 2–3x slower after a video
 VAE decode. Output unchanged. Not needed with KSampler.
 
-**VAE Low Memory Decode** (`KludgeVAEBandedDecode`) — put it between Load VAE and the normal VAE Decode to cut the
-decode's memory peak at high resolution (2048²: 5.0 → 0.8 GB, 3072²: 11.3 → 1.4 GB, same speed). The picture is
-decoded in horizontal bands with exact overlaps, so unlike VAE Decode (Tiled) there are no seams; differences are
-rounding. For the Qwen Image / Wan 2.1 VAE (Anima, Krea 2), still images; encoding and video are unchanged.
-`band_height`: lower uses less memory up to about 2048², above that 256 is already the floor.
+**VAE Low Memory** (`KludgeVAELowMemory`) — put it after Load VAE to cut the memory peak of the normal VAE Encode and
+VAE Decode at high resolution, at the same speed (2048²: encode 3.9 → 0.7 GB, decode 5.0 → 0.8 GB; 3072²: 8.7 → 1.2,
+11.3 → 1.4 GB). The picture is processed in horizontal bands with exact overlaps, so unlike the Tiled nodes there are
+no seams; differences are rounding. For the Qwen Image / Wan 2.1 VAE (Anima, Krea 2), still images; video is
+unchanged. `band_height`: lower uses less memory up to about 2048², above that 256 is already the floor.
 
 ## License
 

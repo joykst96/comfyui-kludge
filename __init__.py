@@ -11,7 +11,7 @@ from .snapref import KludgeAnimaSnapRef, KludgeAnimaSnapRefRegion
 from .snapref_moss import KludgeSnapRefMoss, KludgeSnapRefMossRegion
 from .spectrum import KludgeAnimaSpectrum
 from .speed import KludgeAnimaSPEED
-from .vae_bands import KludgeVAEBandedDecode
+from .vae_bands import KludgeVAELowMemory
 
 NODE_CLASS_MAPPINGS = {
     "KludgeAnimaInt8Quantize": KludgeAnimaInt8Quantize,
@@ -29,7 +29,7 @@ NODE_CLASS_MAPPINGS = {
     "KludgePoseEditor": KludgePoseEditor,
     "KludgePose3DEditor": KludgePose3DEditor,
     "KludgeBoundingBoxEditor": KludgeBoundingBoxEditor,
-    "KludgeVAEBandedDecode": KludgeVAEBandedDecode,
+    "KludgeVAELowMemory": KludgeVAELowMemory,
 }
 NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeAnimaInt8Quantize": "Anima INT8 Quantize (kludge)",
@@ -47,7 +47,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgePoseEditor": "Pose Editor (kludge)",
     "KludgePose3DEditor": "3D Pose Editor (kludge)",
     "KludgeBoundingBoxEditor": "Bounding Box Editor (kludge)",
-    "KludgeVAEBandedDecode": "VAE Low Memory Decode (kludge)",
+    "KludgeVAELowMemory": "VAE Low Memory (kludge)",
 }
 
 # Front ends of Pose Editor (web/pose_editor.js), 3D Pose Editor (web/pose3d_editor.js, three.js in web/vendor)

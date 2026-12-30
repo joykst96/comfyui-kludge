@@ -26,7 +26,7 @@ Recheck a node after updating anything in its row.
 | Block Compile, INT8 Quantize (convrot), Spectrum (Anima 2B, with and without a LoRA) | ComfyUI 0.47.0, comfy-kitchen 0.2.42, torch 2.14.1+cu130; images bit-identical to 0.45.0, same speed and peak memory | 2026-12-09 |
 | Pose Editor, 3D Pose Editor, Bounding Box Editor (classic canvas), Korean translations | ComfyUI 0.47.0, frontend 1.59.15 | 2026-12-09 |
 | Block Compile with LLLite, Spectrum, SnapRef and NegPip switched on and off | ComfyUI 0.49.0, comfy-kitchen 0.2.44, torch 2.14.1+cu130 | 2026-12-29 |
-| VAE Low Memory Decode | ComfyUI 0.49.0, torch 2.14.1+cu130, `qwen_image_vae` | 2026-12-30 |
+| VAE Low Memory | ComfyUI 0.49.0, torch 2.14.1+cu130, `qwen_image_vae` | 2026-12-30 |
 
 ## Testing in general
 
@@ -192,25 +192,30 @@ MiniMax H3 (adapter `_H3` in `spectrum.py`):
   3–20 stay at the first run's time in runs 2 and 3, and latents are bit-identical to the workflow without the
   node. Marking can be read from `model.model.dynamic_pins[model.load_device]["current_prompt"]` while sampling.
 
-## VAE Low Memory Decode
+## VAE Low Memory
 
 - Relies on `comfy/ldm/wan/vae.py`: `WanVAE.decode` for one frame being `conv2` → `decoder.conv1` → `middle` →
   `upsamples` → `head`, with only `ResidualBlock` (two 3x3 convolutions, 1x1 shortcut), `Resample` (nearest x2, one
   3x3 convolution), per-pixel `RMS_norm` and `SiLU` after `middle`, and the first upsampling at `upsamples[3]`
-  (`_WHOLE`). Also on `VAE.clone()` keeping `memory_used_decode` and the patcher's object patches, and on
-  `VAE.decode` calling `first_stage_model.decode` after loading the patcher.
-- Breaks silently if a layer after `middle` gets a wider reach (larger kernel, attention, a norm with spatial
+  (`_DECODER_WHOLE`). `WanVAE.encode` for one frame being `encoder.conv1` → `downsamples` → `middle` → `head` →
+  `conv1`, first half of the channels, with the third downsampling at `downsamples[8]` (`_ENCODER_BANDED`), each a
+  zero row and column at the bottom right and one 3x3 convolution with stride 2. Also on `VAE.clone()` keeping
+  `memory_used_encode` / `memory_used_decode` and the patcher's object patches, and on `VAE.encode` / `VAE.decode`
+  calling `first_stage_model.encode` / `.decode` after loading the patcher.
+- Breaks silently if a layer outside `middle` gets a wider reach (larger kernel, attention, a norm with spatial
   statistics): `_needed` would be too small and band edges become visible. A new layer type there is treated as
   per-pixel. A model with `attn_scales` is refused for this reason.
 - Rules: crop after every layer, never only at the end (keeps the extra work near 10%); patch through
   `add_object_patch` on a clone, never the shared model (the same VAE is also used without the node); more than one
-  frame goes to the original decode, which carries a temporal cache between layers.
+  frame goes to the original encode / decode, which carry a temporal cache between layers.
 - `_memory_used` is about twice the measured peak. Core's own estimate for this VAE is 3-4 times the stock peak.
-- Retire when core decodes this VAE in bounded memory itself.
+- Changing `KludgeVAELowMemory`'s `_run_bands`: encode and decode share it, check both.
+- Retire when core encodes and decodes this VAE in bounded memory itself.
 - Check: on one server, stock → node → stock → node with `band_height` 64 → node with `band_height` above the picture
   height, on a real picture's latent. Both stock pictures and the last one are bit-identical; the banded ones are
   about 59 dB away with the error at band edges no larger than elsewhere (kernel choice depends on the input size, so
-  they can also be identical). A batch of 2, and a 5-frame latent (bit-identical, original path).
+  they can also be identical). A batch of 2, and 5 frames (bit-identical, original path). Encode the same way, comparing
+  latents (SaveLatent). Without a GPU: `WanVAE` in fp32 on the CPU against `_encode` / `_decode` agrees to about 1e-5.
 
 ## SnapRef
 
