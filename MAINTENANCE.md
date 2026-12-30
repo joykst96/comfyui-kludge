@@ -20,6 +20,7 @@ Recheck a node after updating anything in its row.
 | NegPip | ComfyUI 0.45.0, comfy-kitchen 0.2.41, torch 2.14.1+cu130 | 2026-11-29 |
 | Pose Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-04 |
 | OpenPose to 3D Body, 3D Pose Editor | ComfyUI 0.45.0, frontend 1.58.5, MHR v1.2.2, LLLite anima_3dpose_outline_7000 | 2026-12-04 |
+| SnapRef Moss Region | ComfyUI 0.49.0, comfy-kitchen 0.2.44, adapter snapref_moss_v1_pre1; bit-identical to the 2026-12-11 version, which was checked against SnapRef Moss a2980cf on ComfyUI 0.47.0 | 2026-12-30 |
 | Bounding Box Editor | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-07 |
 | Korean translations (`locales/ko`) | ComfyUI 0.45.0, frontend 1.58.5 | 2026-12-06 |
 | Block Compile, INT8 Quantize (convrot), Spectrum (Anima 2B, with and without a LoRA) | ComfyUI 0.47.0, comfy-kitchen 0.2.42, torch 2.14.1+cu130; images bit-identical to 0.45.0, same speed and peak memory | 2026-12-09 |
@@ -407,6 +408,79 @@ SnapRef wrapper builds the token groups (`_region_groups`, cached per boxes / to
     the two orders bit-identical with boxes;
   - by eye: two different characters in left/right boxes come out as two people, each with her own design.
 
+## SnapRef Moss Region
+
+`snapref_moss.py` computes the SnapRef Moss adapter (https://github.com/ArcAnima/SnapRef,
+`comfyui_nodes/snapref_moss`) itself; that pack is not needed and nothing of it is imported. It follows the pack's
+code as of a2980cf (the file header lists what follows which file). Until 2026-12-11 the Region node imported the
+pack's modules at run time (`snapref_moss_region.py`, last in commit 5389620).
+
+- Relies on core's MOSS-Image code (`comfy/ldm/moss_image/model.py`):
+  - `MOSSImage.preprocess_refs(refs, transformer_options)` -> K/V `(1, layers, 2, tokens, dim)`, post-RoPE keys;
+    it calls `block(x, mod, pe, transformer_options, kv_out=)` and `self.time_embedding` (a forward hook adds the
+    adapter's role vector there while a reference is encoded).
+  - `Block.forward(x, mod, pe, transformer_options, ref, ref_kv, kv_out, mask)` and what it is made of: `proj`
+    (`qkv` or `q` / `k` / `v`, `o`, `ffn_up_gate`, `ffn_down`), `fused_qkv`, `norm1`, `norm2`, `q_norm`, `k_norm`,
+    `num_heads`, `comfy_attention`; module functions `modulate`, `residual`, `attention`, `rope_split_half`,
+    `situ`. `_check_model` names what is missing.
+  - `dm.layers`, `dm.rope_axes_dim` (r, f, h, w), image tokens first, row-major, patch size 1, the image at
+    f = text length (the cached keys are rotated there).
+  - `comfy.ops.cast_bias_weight` / `uncast_bias_weight` / `linear_input_act` / `INPUT_ACT_EAGER["situ"]`,
+    `comfy.quant_ops.ck.rms_rope_split_half1` (falls back to the plain path), `comfy.ldm.modules.attention.
+    optimized_attention(q, k, v, heads, mask=, skip_reshape=True, skip_output_reshape=True, preferred_attention=)`.
+  - `attention` model passes `block.comfy_attention` as `preferred_attention`. The int8 model files carry
+    `layers.N.comfy_attention.config` = `{"attention": "comfy_kitchen_int8"}`, so the read is int8 whatever
+    attention the server was started with; the additive key bias (`weight_n`) goes in as `mask`.
+  - `ModelPatcher.wrappers` (DIFFUSION_MODEL, kept outermost), `model.current_weight_patches_uuid` (cache key: a
+    LoRA changes it), `CallbacksMP.ON_CLEANUP` called when a sampling run ends, is interrupted or fails (drops the
+    K/V and the adapter's device copy).
+- Breaks silently:
+  - `_read_forward` and `_encode_forward` repeat `Block.forward` operation by operation. If core changes the block
+    (another operation, another order, another activation fold), these still run and give pictures from a block
+    that is no longer the model's. The check below with `_read` returning zeros catches it for `_read_forward`; for
+    `_encode_forward` only the comparison with the SnapRef Moss node does.
+  - A new adapter format is refused by name (`FORMATS`, wiring, targets), but new weights with the same format and
+    another meaning (another reference size, another read) would be read the old way. v4 is such a file (same
+    format string, the style branch at the top level); `_Adapter` refuses it by `modes` / `multi` /
+    `character_rank` in the description.
+- Rules:
+  - `attention` pytorch must stay the same numbers as the SnapRef Moss node: it is the only comparison with a
+    reference implementation. Changes that alter numbers go into the model-attention path only.
+  - A box's picture is read by the queries of its box only (`index_select` / `index_add_`): a softmax row depends
+    on its own query alone, so this is the masked full read, bit for bit. Keep the mask multiply on the gathered
+    rows; overlapping boxes share by it.
+  - Wrap no core function. The K/V live in the reader from the first call of a run to `ON_CLEANUP` (`release`), which
+    must also run after an interrupt; they are outside ComfyUI's memory accounting, so nothing else frees them.
+  - `_lock` is not reentrant: `_Reader.adapter` takes it, so never look the adapter up inside `with _lock`
+    (that hung the first read, with the GPU idle and no error).
+  - The block patch stays on the model and must fall through without this file's keys in transformer_options;
+    it chains a forward that was already on the instance (the SnapRef Moss node's own patch included).
+  - `attention` is the last optional input: workflows saved before it existed keep their widget values in place.
+  - `_RefKV.rotate_to` keeps the keys of the last two text lengths (`KEEP_ROTATIONS`). A kept copy is what the
+    rotation wrote, so the numbers are the rotation's; count the copies in `nbytes`.
+  - `bboxes` carries `forceInput`: the frontend registers `BOUNDING_BOX` as a widget, and without it the Vue node
+    UI showed a one-box editor and the graph would not run.
+- Not ported from the pack: isnetis background removal (onnxruntime), the picture picker node. A picture without
+  a mask is read whole.
+- Retire when the SnapRef pack's node can place a character by box without a description.
+- Untested: SFT and its distilled versions, batch sizes above 1, cond and uncond in one batch (prompts of equal
+  token length), a model file without `comfy_attention.config` (there `attention` model should be the server's
+  attention function).
+- Check (Base int8 convrot, w4a8 TE, 28 steps, CFG 4, euler / simple, SLG 22; one server, cases mixed with runs
+  without the node):
+  - the same graph without the node before and after runs with it: bit-identical;
+  - against the previous commit: two boxes, a moved box, overlapping boxes at fidelity 0.7 with grow / feather, three
+    boxes, Spectrum after the node: bit-identical;
+  - `/system_stats` after a run, and after an interrupt during sampling: no K/V left in torch's memory;
+  - with the SnapRef Moss pack installed, `attention` pytorch, one PRE1 picture and a box over the whole canvas:
+    bit-identical to that pack's SnapRef Moss (Advanced); that node in front of Region (replaced, with a warning):
+    bit-identical to Region alone;
+  - `_read` patched to return zeros of its result's shape: bit-identical to the base model with the same prompt, or
+    the block forward has drifted from core's (a tiny strength does not show this: 1e-6 already gives 22–31 dB);
+  - `attention` model: 13–23 dB against pytorch on the same seed (a strength of 0.99 moves the picture as much);
+    look at the pictures: hair, eyes, accessories and outfit of each character as before;
+  - by eye: two characters with swapped colors in touching boxes keep their hair and eye colors.
+
 ## NegPip
 
 Written from the idea only; checks are against the core model (same output without negative weights) and by eye.
@@ -603,7 +677,7 @@ Written from the idea only; checks are against the core model (same output witho
   named in the error). It calls them as `CreateBoundingBoxes.execute` does with `editor_state`: if core changes that
   sequence, follow it.
 - Outputs use core's type names `IMAGE`, `BOUNDING_BOX`, `ARRAY`; a rename stops the links to MOSS-Image Layout
-  Prompt.
+  Prompt / SnapRef Moss Region.
 - Front end `web/bbox_editor.js` (see Testing in general). Keys in the text fields stop at the field (`keydown`
   `stopPropagation`), or Delete / Backspace would remove the node. The fields are textareas: the description drops
   line breaks (Enter does nothing, a pasted break becomes a space) so its value stays one line as before; the text to
@@ -629,8 +703,8 @@ Written from the idea only; checks are against the core model (same output witho
   - Browser, classic canvas: draw, move, resize, type, Clear / Undo, row ✕, Delete in a field leaves the node,
     double-click a box types in its description, Enter adds no line break there but does in a text box's text,
     `width` change with Undo; the value survives reload and `graphToPrompt()`.
-  - Generation: browser-drawn boxes → Layout Prompt gives an image bit-identical to the same graph
-    with core Create Bounding Boxes.
+  - Generation: browser-drawn boxes → Layout Prompt and SnapRef Moss Region give an image bit-identical to the
+    same graph with core Create Bounding Boxes.
   - Linked size: with Resolution Selector linked, `editor.kludgeBoxEditor.targetSize()` over its options, megapixels
     and multiples equals `ResolutionSelector.execute`; a `GetImageSize` link shows "unknown", then the run's size
     after `node.onExecuted({dims})`.

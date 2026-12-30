@@ -474,12 +474,23 @@ as a file in PRE1's layout made from the character branch.
   Peak GPU memory within 0.4 GB of each other.
 - Given up: the int8 read (the times above) and placing a character by box without describing it.
 
-### Removed (2026-12-30)
+### One-character node removed, Region without core wrapping (2026-12-30)
 
-Both nodes and `snapref_moss.py` are gone; the last commit with them is 1de6b98. Besides being deprecated, the file
-wrapped core's `model_management.unload_all_models` and `soft_empty_cache` when the pack loaded, for every user of the
-pack, whether or not the nodes were used. Saved workflows with `KludgeSnapRefMoss` / `KludgeSnapRefMossRegion` need the
-SnapRef Moss node of the SnapRef pack instead. In a release this is a breaking change: say so in its notes.
+SnapRef Moss (kludge) is gone (last commit with it: 1de6b98): it computed what the pack's node computes. Saved workflows
+with `KludgeSnapRefMoss` need the pack's node; in a release this is a breaking change, say so in its notes. Region stays,
+no longer deprecated: a box number places a character without a description, which the pack's node cannot do.
+
+The module used to wrap core's `model_management.unload_all_models` and `soft_empty_cache` when the pack loaded, for every
+user, to free the references' K/V, which it kept between runs. Now they belong to one sampling run and `ON_CLEANUP` drops
+them. ComfyUI 0.49.0, comfy-kitchen 0.2.44, Base int8 convrot, w4a8 TE, CFG 4, euler / simple, SLG 22, RTX 5070 Ti, the
+same sequence on a fresh server each, before / after:
+
+- Ten pictures bit-identical: no reference (first and last), two boxes (4 seeds), a moved box, overlapping boxes at
+  fidelity 0.7 with grow and feather, three boxes at 1536x1024, Spectrum after the node.
+- Same pictures again with a new seed, 28 steps, 1024²: 12.70 → 13.18 s. The references are encoded in every run (0.42 s
+  for two, 0.56 s for three).
+- torch memory left after a run: 1.1 GB (two references), 2.4 GB (three) → 34 MB, what a run without the node leaves.
+  The same after an interrupt in the middle of sampling.
 
 ## NegPip
 
@@ -693,6 +704,9 @@ WORLD`;
 - `pose3d_chain.webp`: a synthetic sitting OpenPose picture → OpenPose to 3D Body (female, tolerance 0.8) →
   Anima 2B (INT8 Quantize convrot, Spectrum), 3D pose LLLite strength 1, 768x1152, seed 101. Seeds 101–104 all sat
   with the arm reaching forward.
+- `snapref_moss_region.webp`: the touching-boxes case (rose / azure, Codex-made original characters), MOSS-Image Base
+  int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22, seed 2. On seeds 3 and 4 SnapRef Moss also gave two
+  azure-haired girls.
 
 ## Release log
 

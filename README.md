@@ -89,16 +89,32 @@ no node. At CFG above 1 it costs about 27% more time.
 
 ## MOSS-Image
 
-For character reference use the SnapRef Moss node of [ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef). The
-kludge versions, SnapRef Moss and SnapRef Moss Region, were removed after 0.3.1.
+For one character, or several described one by one in the prompt, use the SnapRef Moss node of
+[ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef) with its v4 adapter. (SnapRef Moss (kludge), the one-character
+node, was removed after 0.3.1.)
+
+**SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — character reference with one character per layout box: the box
+number places a character without describing it, and two characters don't blend. Reads `snapref_moss_v1_pre1` (in
+`models/snapref_moss`) only, not v4; the SnapRef Moss pack is not needed. Give each picture the number of its box
+(`box_1` … `box_4`); `width` / `height` as on the box node. Keep `grow` and `feather` at 0 when boxes touch. For people
+hugging or overlapping, the v4 node is better. `fidelity` below 1 lets the prompt change the outfit; a picture is read
+whole unless a mask is connected (Load Image's mask output for a transparent background).
+- `attention`: model reads with the attention function of the model's own blocks, Comfy Kitchen's int8 attention for an
+  int8 model file (faster). pytorch gives the SnapRef Moss node's numbers.
+```
+Load Diffusion Model → SnapRef Moss Region → SkipLayerGuidanceDiTSimple → KSampler
+Create Bounding Boxes ─ bboxes ─┘   └ elements → MOSS-Image Layout Prompt → positive
+```
+
+![Two references with swapped colors in touching boxes: SnapRef Moss gives the same girl twice, SnapRef Moss Region keeps each in her box](docs/snapref_moss_region.webp)
 
 **Bounding Box Editor** (`KludgeBoundingBoxEditor`) — Create Bounding Boxes with a box editor that also works on
 the classic canvas (core's shows "Node 2.0 only" there). Drag to draw, move and resize; the list below sets each
 box's type, description and text; the selected box's fields open to the whole text, wrapped, and double-clicking
 a box types in its description. The canvas shows each description wrapped inside its box. Same outputs as the core node. Box 01 is drawn first (back); ▲ / ▼ change the
 number. The canvas has the shape of `width` / `height`; when those are linked, the editor reads a Resolution Selector,
-Int or primitive node right away and any other node after a run. Give the same width / height to the latent and
-Layout Prompt, or the boxes come out stretched.
+Int or primitive node right away and any other node after a run. Give the same width / height to the latent, Layout
+Prompt and SnapRef Moss Region, or the boxes come out stretched.
 
 ## 3D pose LLLite
 
@@ -147,8 +163,8 @@ Parts follow other projects' code, whose licenses are kept:
 - `block_compile.py`: AnimaBlockCompile from anima_lora by Seunghyun Ji (MIT, LICENSE-anima-lora).
 - `spectrum.py`, `speed.py`: ComfyUI-Spectrum-KSampler by sorryhyun (MIT, LICENSE-spectrum-ksampler);
   the spectral expansion in `speed.py` follows anima_lora's `spd_core` (LICENSE-anima-lora).
-- `snapref.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
-  the file's header lists what was taken and changed.
+- `snapref.py`, `snapref_moss.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
+  each file's header lists what was taken and changed.
 - `web/vendor/three/three.bundle.mjs`: the parts of three.js r187 the 3D Pose Editor uses, with OrbitControls and
   TransformControls (MIT, `web/vendor/three/LICENSE`). Its `bind` and `connect` method calls are written in property
   form (same meaning); `web/vendor/three/README.md` says why and how it is built.
