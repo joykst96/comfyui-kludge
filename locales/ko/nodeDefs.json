@@ -178,7 +178,7 @@
     }
   },
   "KludgeSnapRefMossRegion": {
-    "description": "MOSS-Image에 레이아웃 박스마다 다른 캐릭터를 넣습니다(Bounding Box Editor나 Create Bounding Boxes → MOSS-Image Layout Prompt). 그림마다 자기 박스 안에서만 읽어서 서로 다른 캐릭터가 섞이지 않습니다. SnapRef Moss PRE1 어댑터만 읽습니다. 캐릭터가 한 명이거나 프롬프트에 사람마다 따로 설명할 때는 github.com/ArcAnima/SnapRef의 SnapRef Moss 노드(v4)를 쓰세요.",
+    "description": "MOSS-Image에 레이아웃 박스마다 다른 캐릭터를 넣습니다(Bounding Box Editor나 Create Bounding Boxes → MOSS-Image Layout Prompt). 그림마다 자기 박스 안에서만 읽어서 서로 다른 캐릭터가 섞이지 않습니다. 캐릭터 한 명을 그림 한 장으로 넣을 때는 화면 전체를 덮는 박스 하나를 그리면 됩니다. SnapRef Moss PRE1 어댑터만 읽습니다. 한 캐릭터의 그림이 여러 장이거나, 화풍 참조이거나, 프롬프트에 사람마다 따로 설명할 때는 github.com/ArcAnima/SnapRef의 SnapRef Moss 노드(v4)를 쓰세요.",
     "inputs": {
       "adapter": {
         "tooltip": "SnapRef Moss 어댑터(models/snapref_moss)"

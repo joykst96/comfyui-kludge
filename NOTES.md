@@ -477,7 +477,9 @@ as a file in PRE1's layout made from the character branch.
 ### One-character node removed, Region without core wrapping (2026-12-30)
 
 SnapRef Moss (kludge) is gone (last commit with it: 1de6b98): it computed what the pack's node computes. Saved workflows
-with `KludgeSnapRefMoss` need the pack's node; in a release this is a breaking change, say so in its notes. Region stays,
+with `KludgeSnapRefMoss` need Region with one box over the whole canvas (one picture: bit-identical to the removed node on a
+MOSS-TARD graph, 832x1024; the box still covers the image when only the latent's size changes) or the pack's node
+(several pictures of one character); in a release this is a breaking change, say so in its notes. Region stays,
 no longer deprecated: a box number places a character without a description, which the pack's node cannot do.
 
 The module used to wrap core's `model_management.unload_all_models` and `soft_empty_cache` when the pack loaded, for every

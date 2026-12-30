@@ -89,9 +89,8 @@ no node. At CFG above 1 it costs about 27% more time.
 
 ## MOSS-Image
 
-For one character, or several described one by one in the prompt, use the SnapRef Moss node of
-[ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef) with its v4 adapter. (SnapRef Moss (kludge), the one-character
-node, was removed after 0.3.1.)
+For several pictures of one character, a style reference, or people described one by one in the prompt, use the SnapRef
+Moss node of [ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef) with its v4 adapter.
 
 **SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — character reference with one character per layout box: the box
 number places a character without describing it, and two characters don't blend. Reads `snapref_moss_v1_pre1` (in
@@ -99,6 +98,8 @@ number places a character without describing it, and two characters don't blend.
 (`box_1` … `box_4`); `width` / `height` as on the box node. Keep `grow` and `feather` at 0 when boxes touch. For people
 hugging or overlapping, the v4 node is better. `fidelity` below 1 lets the prompt change the outfit; a picture is read
 whole unless a mask is connected (Load Image's mask output for a transparent background).
+- One character from one picture: draw one box over the whole canvas. It gives the same image as SnapRef Moss (kludge),
+  which was removed after 0.3.1.
 - `attention`: model reads with the attention function of the model's own blocks, Comfy Kitchen's int8 attention for an
   int8 model file (faster). pytorch gives the SnapRef Moss node's numbers.
 ```

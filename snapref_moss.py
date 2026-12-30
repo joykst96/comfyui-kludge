@@ -1049,7 +1049,8 @@ class KludgeSnapRefMossRegion:
     CATEGORY = "kludge"
     DESCRIPTION = ("Character reference for MOSS-Image with one character per layout box (Bounding Box Editor or Create "
                    "Bounding Boxes -> MOSS-Image Layout Prompt): each picture is read only inside its box, so different "
-                   "characters do not blend. Reads the SnapRef Moss PRE1 adapter only. For one character, or people "
+                   "characters do not blend. For one character from one picture, draw one box over the whole canvas. Reads "
+                   "the SnapRef Moss PRE1 adapter only. For several pictures of one character, a style, or people "
                    "described one by one in the prompt, use the SnapRef Moss node of github.com/ArcAnima/SnapRef (v4).")
 
     def apply(self, model, vae, adapter, bboxes, width, height, image_1, box_1, strength, fidelity, grow, feather,
