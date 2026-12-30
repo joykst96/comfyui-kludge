@@ -813,3 +813,10 @@ comfy-cli through uvx, `node validate` and `node pack`:
   v4 files refused). Pictures without LLLite are unchanged. 31 files, the same list as 0.3.0. Before the version
   commit: no dot-form `.bind(`/`.connect(`/`.send(` in the unpacked `node.zip`; validate passed; ruff E701/E702/E703
   clean; `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.49.0.
+- 2026-12-30, 0.4.0 (new node VAE Low Memory; SnapRef Moss Region keeps no reference memory between runs and is no longer
+  deprecated; the pack wraps no core function when it loads). **Breaking: the node SnapRef Moss (`KludgeSnapRefMoss`) is
+  removed.** One picture: SnapRef Moss Region with one box over the whole canvas gives the same image. Several pictures of
+  one character: the SnapRef Moss node of github.com/ArcAnima/SnapRef. Pictures of the other nodes are unchanged. 32
+  files: 0.3.1's and `vae_bands.py`. Before the version commit: no dot-form `.bind(`/`.connect(`/`.send(` in the unpacked
+  `node.zip`; validate passed; ruff E701/E702/E703 clean; `tools/check_locales.py`: ko 15 nodes ok on ComfyUI 0.49.0;
+  core's `comfy/ldm/wan/vae.py` is the same file in 0.45.0 and 0.49.0 (compared, not run on 0.45.0).
