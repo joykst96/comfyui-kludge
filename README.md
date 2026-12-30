@@ -89,39 +89,16 @@ no node. At CFG above 1 it costs about 27% more time.
 
 ## MOSS-Image
 
-**SnapRef Moss and SnapRef Moss Region below are deprecated.** Use the SnapRef Moss node of
-[ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef): with its v4 adapter it also keeps several characters apart
-(turn on Separate characters and give each person a sentence in the prompt). These two stay for saved workflows and
-read `snapref_moss_v1_pre1` only; they refuse v4.
-
-**SnapRef Moss** (`KludgeSnapRefMoss`) — character reference with the
-[SnapRef Moss](https://github.com/ArcAnima/SnapRef) adapter (`snapref_moss_v1_pre1` in `models/snapref_moss`); the
-SnapRef Moss pack itself is not needed. One to four pictures of one character; write only the scene in the prompt.
-`fidelity` below 1 lets the prompt change the outfit. A picture is read whole unless a mask is connected (Load
-Image's mask output for a transparent background); background removal is not built in.
-- `attention`: model reads the pictures with the attention function of the model's own blocks, which is Comfy
-  Kitchen's int8 attention for an int8 model file (Base int8, 11.4 s without a reference: one picture 13.0 → 12.5 s
-  against the SnapRef Moss node, two pictures at `fidelity` 0.75 19.3 → 15.3 s). pytorch gives that node's picture,
-  bit for bit.
-
-**SnapRef Moss Region** (`KludgeSnapRefMossRegion`) — the same with one character per layout box, so two characters
-don't blend. Give each picture the number of its box (`box_1` … `box_4`); `width` / `height` as on the box node.
-Keep `grow` and `feather` at 0 when boxes touch. Two boxes add 2.4 s to an 11.4 s image, three at 1536×1024
-2.6 s to 20.1 s.
-```
-Load Diffusion Model → SnapRef Moss Region → SkipLayerGuidanceDiTSimple → KSampler
-Create Bounding Boxes ─ bboxes ─┘   └ elements → MOSS-Image Layout Prompt → positive
-```
-
-![Two references with swapped colors in touching boxes: SnapRef Moss gives the same girl twice, SnapRef Moss Region keeps each in her box](docs/snapref_moss_region.webp)
+For character reference use the SnapRef Moss node of [ArcAnima/SnapRef](https://github.com/ArcAnima/SnapRef). The
+kludge versions, SnapRef Moss and SnapRef Moss Region, were removed after 0.3.1.
 
 **Bounding Box Editor** (`KludgeBoundingBoxEditor`) — Create Bounding Boxes with a box editor that also works on
 the classic canvas (core's shows "Node 2.0 only" there). Drag to draw, move and resize; the list below sets each
 box's type, description and text; the selected box's fields open to the whole text, wrapped, and double-clicking
 a box types in its description. The canvas shows each description wrapped inside its box. Same outputs as the core node. Box 01 is drawn first (back); ▲ / ▼ change the
 number. The canvas has the shape of `width` / `height`; when those are linked, the editor reads a Resolution Selector,
-Int or primitive node right away and any other node after a run. Give the same width / height to the latent, Layout
-Prompt and SnapRef Moss Region, or the boxes come out stretched.
+Int or primitive node right away and any other node after a run. Give the same width / height to the latent and
+Layout Prompt, or the boxes come out stretched.
 
 ## 3D pose LLLite
 
@@ -170,8 +147,8 @@ Parts follow other projects' code, whose licenses are kept:
 - `block_compile.py`: AnimaBlockCompile from anima_lora by Seunghyun Ji (MIT, LICENSE-anima-lora).
 - `spectrum.py`, `speed.py`: ComfyUI-Spectrum-KSampler by sorryhyun (MIT, LICENSE-spectrum-ksampler);
   the spectral expansion in `speed.py` follows anima_lora's `spd_core` (LICENSE-anima-lora).
-- `snapref.py`, `snapref_moss.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
-  each file's header lists what was taken and changed.
+- `snapref.py`: parts follow SnapRef by ArcAnima (Apache License 2.0, LICENSE-snapref);
+  the file's header lists what was taken and changed.
 - `web/vendor/three/three.bundle.mjs`: the parts of three.js r187 the 3D Pose Editor uses, with OrbitControls and
   TransformControls (MIT, `web/vendor/three/LICENSE`). Its `bind` and `connect` method calls are written in property
   form (same meaning); `web/vendor/three/README.md` says why and how it is built.

@@ -474,6 +474,13 @@ as a file in PRE1's layout made from the character branch.
   Peak GPU memory within 0.4 GB of each other.
 - Given up: the int8 read (the times above) and placing a character by box without describing it.
 
+### Removed (2026-12-30)
+
+Both nodes and `snapref_moss.py` are gone; the last commit with them is 1de6b98. Besides being deprecated, the file
+wrapped core's `model_management.unload_all_models` and `soft_empty_cache` when the pack loaded, for every user of the
+pack, whether or not the nodes were used. Saved workflows with `KludgeSnapRefMoss` / `KludgeSnapRefMossRegion` need the
+SnapRef Moss node of the SnapRef pack instead. In a release this is a breaking change: say so in its notes.
+
 ## NegPip
 
 - The negative's `</s>`, flipped, washes the whole picture out (soft, painterly, faded) in every way of joining
@@ -686,9 +693,6 @@ WORLD`;
 - `pose3d_chain.webp`: a synthetic sitting OpenPose picture → OpenPose to 3D Body (female, tolerance 0.8) →
   Anima 2B (INT8 Quantize convrot, Spectrum), 3D pose LLLite strength 1, 768x1152, seed 101. Seeds 101–104 all sat
   with the arm reaching forward.
-- `snapref_moss_region.webp`: the touching-boxes case (rose / azure, Codex-made original characters), MOSS-Image Base
-  int8 convrot, 1024², 28 steps, CFG 4, euler / simple, SLG 22, seed 2. On seeds 3 and 4 SnapRef Moss also gave two
-  azure-haired girls.
 
 ## Release log
 

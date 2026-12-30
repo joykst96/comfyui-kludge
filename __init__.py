@@ -8,7 +8,6 @@ from .pose3d import KludgeOpenPoseTo3DBody
 from .pose3d_editor import KludgePose3DEditor
 from .pose_editor import KludgePoseEditor
 from .snapref import KludgeAnimaSnapRef, KludgeAnimaSnapRefRegion
-from .snapref_moss import KludgeSnapRefMoss, KludgeSnapRefMossRegion
 from .spectrum import KludgeAnimaSpectrum
 from .speed import KludgeAnimaSPEED
 from .vae_bands import KludgeVAELowMemory
@@ -22,8 +21,6 @@ NODE_CLASS_MAPPINGS = {
     "KludgeGuiderTrackModel": KludgeGuiderTrackModel,
     "KludgeAnimaSnapRef": KludgeAnimaSnapRef,
     "KludgeAnimaSnapRefRegion": KludgeAnimaSnapRefRegion,
-    "KludgeSnapRefMoss": KludgeSnapRefMoss,
-    "KludgeSnapRefMossRegion": KludgeSnapRefMossRegion,
     "KludgeAnimaNegPip": KludgeAnimaNegPip,
     "KludgeOpenPoseTo3DBody": KludgeOpenPoseTo3DBody,
     "KludgePoseEditor": KludgePoseEditor,
@@ -40,8 +37,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "KludgeGuiderTrackModel": "Guider Track Model (kludge)",
     "KludgeAnimaSnapRef": "Anima SnapRef (kludge)",
     "KludgeAnimaSnapRefRegion": "Anima SnapRef Region (kludge)",
-    "KludgeSnapRefMoss": "SnapRef Moss (kludge)",
-    "KludgeSnapRefMossRegion": "SnapRef Moss Region (kludge)",
     "KludgeAnimaNegPip": "Anima NegPip (kludge)",
     "KludgeOpenPoseTo3DBody": "OpenPose to 3D Body (kludge)",
     "KludgePoseEditor": "Pose Editor (kludge)",

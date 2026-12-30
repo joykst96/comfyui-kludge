@@ -6,8 +6,8 @@ inputs, no libraries). Core Create Bounding Boxes draws its boxes with a widget 
 
 The outputs are made by core's own functions in comfy_extras/nodes_bounding_boxes.py (boxes_from_input,
 boxes_to_regions, fractions_to_bbox_frame, build_elements, render_preview), called the way CreateBoundingBoxes.execute
-calls them, so `bboxes` and `elements` have core's format and go where core's outputs go (MOSS-Image Layout Prompt,
-SnapRef Moss Region). Nothing of that file is copied here; it is imported when the node runs.
+calls them, so `bboxes` and `elements` have core's format and go where core's outputs go (MOSS-Image Layout Prompt).
+Nothing of that file is copied here; it is imported when the node runs.
 
 Box JSON, the value of the `boxes` widget:
   {"width": W, "height": H,               # canvas size the pixels refer to
