@@ -198,6 +198,9 @@ weights are a derivative of the CircleStone Model (CircleStone Labs Non-Commerci
 - [NegPiP](https://github.com/hako-mikan/sd-webui-negpip) by hako-mikan and
   [cd-tuner_negpip-ComfyUI](https://github.com/laksjdjf/cd-tuner_negpip-ComfyUI) by laksjdjf: the idea behind NegPip
   (no code read or used).
+- [ComfyUI_RS_Fast_VAE](https://github.com/raspie10032/ComfyUI_RS_Fast_VAE) by raspie10032: the prompt to lower this
+  VAE's memory peak in VAE Low Memory (code read, none used; it fuses the layers into GPU kernels, this pack runs
+  them in bands).
 - [ComfyUI-EasyUseAnima](https://github.com/n0va39/ComfyUI-EasyUseAnima) by n0va39: confirmed the 2B → 2.9B block
   table; showed Spectrum and SPEED in practice.
 - [comfy-model-tools](https://github.com/Comfy-Org/comfy-model-tools) by Comfy-Org: the int8 ConvRot quantizer
