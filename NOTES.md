@@ -113,6 +113,34 @@ MiniMax H3 (2026-11-18):
 - Measured on MiniMax H3 (20 GB model, 16 GB VRAM, 40 GB RAM), three runs in a row with decode: 1.30 / 2.94 / 3.73 s
   per step without the node, 1.30 / 1.30 / 1.30 with it.
 
+## VAE Low Memory Decode
+
+Measured 2026-12-30 (RTX 5070 Ti 16 GB, ComfyUI 0.49.0, torch 2.14.1+cu130, bf16), fresh server per setting, latents
+encoded from three real pictures, first picture left out. Peak = allocated memory during VAE Decode, weights streamed
+by dynamic VRAM not included.
+
+| Size | Stock | band_height 512 | 256 (default) | 128 |
+|---|---|---|---|---|
+| 832x1216 | 171 ms, 1,217 MiB | 169 ms, 553 | 169 ms, 300 | 155 ms, 173 |
+| 1024² | 178 ms, 1,261 MiB | 180 ms, 665 | 174 ms, 363 | 163 ms, 207 |
+| 2048² | 788 ms, 5,044 MiB | 805 ms, 1,411 | 784 ms, 787 | 808 ms, 627 |
+| 3072² | 2.28 s, 11,349 MiB | 2.23 s, 2,208 | 2.25 s, 1,410 | 2.35 s, 1,410 |
+| 4096² | 22-54 s, 20,176 MiB (over VRAM, paging) | 5.24 s, 3,065 | 5.31 s, 2,505 | 5.47 s, 2,505 |
+
+- From 3072² on the floor is the part before the bands (up to 1/4 size, about 157 bytes per pixel).
+- Convolution work by count is +10-12% at 256, +24% at 128; the time does not show it.
+- Accuracy: 8-bit pictures are 58.5-60 dB from stock, or identical (512 at 2048², 256 and 512 at 3072²). Rare single
+  pixels differ by up to 23 steps (7 pixels above 8 in an 832x1216 picture). It is bf16 rounding: against an fp32
+  decode, stock and banded are equally far (53.2-53.9 dB both, largest error 13-39 and 16-42). In fp32 on the CPU the
+  bands match the full decode to 3e-5. Rows at band edges differ no more than other rows.
+- Krea 2 Turbo NVFP4, 2048², 4 steps, seconds per picture: 16.7 with and without the node with dynamic VRAM; with
+  `--disable-dynamic-vram` 19.7 → 16.5, because the lower estimate keeps the diffusion model loaded.
+- 832x1216-sized single pictures gain nothing in speed; the node is for high resolutions and tight VRAM.
+- The idea of fusing the convolution, norm and SiLU into single GPU kernels (raspie10032/ComfyUI_RS_Fast_VAE, GPL-3.0,
+  read but not copied) halves peak and time, but its kernels are tied to GPU model, library versions and sizes.
+- Not done: encoding (3.9 GB at 2048², 8.7 GB at 3072²), which could be banded the same way, and VAEs with GroupNorm
+  (SD, SDXL, Flux), whose norm needs statistics over the whole picture.
+
 ## SnapRef
 
 - Bug in the first version (found 2026-11-24): blocks compiled before the patch was installed kept the original
